@@ -8,6 +8,7 @@ import {
   InMemoryOrderRecipientQuery,
 } from '../../notifications/__test__/in-memory-order-recipient.query';
 import { InMemoryQuotationRepository } from '../__test__/in-memory-quotation.repository';
+import { HtmlQuotationEmailComposer } from '../infrastructure/email/html-quotation-email-composer';
 import { RecordingEmailSender } from '../../notifications/__test__/recording-email.sender';
 import { SendQuotationApprovalEmailUseCase } from './send-quotation-approval-email.usecase';
 
@@ -32,6 +33,7 @@ describe('SendQuotationApprovalEmailUseCase', () => {
       quotations,
       recipients,
       emails,
+      new HtmlQuotationEmailComposer(),
       new ConfigService({ APP_BASE_URL: 'https://oficina.example.com' }),
     );
 

@@ -4,6 +4,7 @@ import { SendQuotationApprovalEmailUseCase } from '../../quotations/application/
 import { PartUnavailableForQuotationError } from '../../quotations/domain/errors/part-unavailable-for-quotation.error';
 import { InMemoryPartCatalog } from '../../quotations/__test__/in-memory-part-catalog';
 import { InMemoryQuotationRepository } from '../../quotations/__test__/in-memory-quotation.repository';
+import { HtmlQuotationEmailComposer } from '../../quotations/infrastructure/email/html-quotation-email-composer';
 import {
   makeRecipient,
   InMemoryOrderRecipientQuery,
@@ -56,6 +57,7 @@ describe('CompleteDiagnosisUseCase', () => {
         quotations,
         recipients,
         emails,
+        new HtmlQuotationEmailComposer(),
         new ConfigService({ APP_BASE_URL: 'https://oficina.example.com' }),
       ),
     );
