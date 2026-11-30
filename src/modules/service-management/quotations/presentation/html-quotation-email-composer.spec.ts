@@ -1,5 +1,5 @@
-import { makeRecipient } from '../../../notifications/__test__/in-memory-order-recipient.query';
-import { Quotation } from '../../domain/quotation.entity';
+import { makeRecipient } from '../../notifications/__test__/in-memory-order-recipient.query';
+import { Quotation } from '../domain/quotation.entity';
 import { HtmlQuotationEmailComposer } from './html-quotation-email-composer';
 
 describe('HtmlQuotationEmailComposer', () => {
