@@ -15,7 +15,7 @@ import { SendQuotationApprovalEmailUseCase } from './application/send-quotation-
 import { PART_CATALOG } from './domain/part-catalog.port';
 import { QUOTATION_EMAIL_COMPOSER } from './domain/quotation-email-composer.port';
 import { QUOTATION_REPOSITORY } from './domain/quotation.repository';
-import { HtmlQuotationEmailComposer } from './infrastructure/email/html-quotation-email-composer';
+import { HtmlQuotationEmailComposer } from './presentation/html-quotation-email-composer';
 import { DrizzleQuotationRepository } from './infrastructure/persistence/drizzle-quotation.repository';
 import { StockPartCatalog } from './infrastructure/stock-part-catalog';
 import { SERVICE_ORDER_BILLING_QUERY } from './public/service-order-billing.query';

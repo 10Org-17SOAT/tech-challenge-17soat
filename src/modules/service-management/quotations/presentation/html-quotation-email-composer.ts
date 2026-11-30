@@ -1,17 +1,17 @@
 import { Injectable } from '@nestjs/common';
-import type { Quotation } from '../../domain/quotation.entity';
+import type { Quotation } from '../domain/quotation.entity';
 import type {
   QuotationEmailComposer,
   QuotationEmailComposerProps,
   QuotationEmailComposerResponse,
-} from '../../domain/quotation-email-composer.port';
-import type { OrderRecipient } from '../../../notifications/domain/order-recipient.port';
+} from '../domain/quotation-email-composer.port';
+import type { OrderRecipient } from '../../notifications/domain/order-recipient.port';
 import {
   escapeHtml,
   formatBRL,
   formatDateBR,
-} from '../../../../../shared/formatting/html';
-import { STATUS_COPY } from '../../../notifications/presentation/status-change-email.template';
+} from '../../../../shared/formatting/html';
+import { STATUS_COPY } from '../../notifications/presentation/status-copy';
 
 /**
  * The email the customer receives. A plain string — no template engine and no
