@@ -1,11 +1,17 @@
+import { Injectable } from '@nestjs/common';
 import type { Quotation } from '../domain/quotation.entity';
+import type {
+  QuotationEmailComposer,
+  QuotationEmailComposerProps,
+  QuotationEmailComposerResponse,
+} from '../domain/quotation-email-composer.port';
 import type { OrderRecipient } from '../../notifications/domain/order-recipient.port';
 import {
   escapeHtml,
   formatBRL,
   formatDateBR,
 } from '../../../../shared/formatting/html';
-import { STATUS_COPY } from '../../notifications/presentation/status-change-email.template';
+import { STATUS_COPY } from '../../notifications/presentation/status-copy';
 
 /**
  * The email the customer receives. A plain string — no template engine and no
@@ -17,14 +23,27 @@ import { STATUS_COPY } from '../../notifications/presentation/status-change-emai
  * It doubles as the `awaiting_approval` status email — notifications skips
  * that status — so it carries the same status badge the others do.
  */
-export function renderQuotationApprovalEmail(input: {
-  quotation: Quotation;
-  recipient: OrderRecipient;
-  // The decision page, token included. Each button adds the answer it
-  // stands for; the page still asks the customer to confirm it.
-  decisionUrl: string;
-}): string {
-  const { quotation, recipient, decisionUrl } = input;
+@Injectable()
+export class HtmlQuotationEmailComposer implements QuotationEmailComposer {
+  composeEmail({
+    quotation,
+    recipient,
+    decisionUrl,
+  }: QuotationEmailComposerProps): QuotationEmailComposerResponse {
+    const vehicle = recipient.vehicle;
+
+    return {
+      subject: `Orçamento do seu ${vehicle.manufacturer} ${vehicle.model} (${vehicle.licensePlate})`,
+      html: renderHtml(quotation, recipient, decisionUrl),
+    };
+  }
+}
+
+function renderHtml(
+  quotation: Quotation,
+  recipient: OrderRecipient,
+  decisionUrl: string,
+): string {
   const vehicle = recipient.vehicle;
 
   const rows = quotation.items

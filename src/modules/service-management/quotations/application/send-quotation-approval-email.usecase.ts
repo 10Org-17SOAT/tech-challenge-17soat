@@ -9,7 +9,8 @@ import type { OrderRecipientQuery } from '../../notifications/domain/order-recip
 import { Quotation } from '../domain/quotation.entity';
 import { QUOTATION_REPOSITORY } from '../domain/quotation.repository';
 import type { QuotationRepository } from '../domain/quotation.repository';
-import { renderQuotationApprovalEmail } from '../presentation/quotation-approval-email.template';
+import { QUOTATION_EMAIL_COMPOSER } from '../domain/quotation-email-composer.port';
+import type { QuotationEmailComposer } from '../domain/quotation-email-composer.port';
 
 function stripTrailingSlashes(value: string): string {
   let end = value.length;
@@ -38,6 +39,8 @@ export class SendQuotationApprovalEmailUseCase {
     private readonly recipients: OrderRecipientQuery,
     @Inject(EMAIL_SENDER)
     private readonly emailSender: EmailSender,
+    @Inject(QUOTATION_EMAIL_COMPOSER)
+    private readonly emailComposer: QuotationEmailComposer,
     private readonly config: ConfigService,
   ) {}
 
@@ -62,11 +65,17 @@ export class SendQuotationApprovalEmailUseCase {
     const baseUrl = this.config.getOrThrow<string>('APP_BASE_URL');
     const decisionUrl = `${stripTrailingSlashes(baseUrl)}/quotations/decision?token=${encodeURIComponent(rawToken)}`;
 
+    const { subject, html } = this.emailComposer.composeEmail({
+      quotation,
+      recipient,
+      decisionUrl,
+    });
+
     await this.emailSender.send({
       to: recipient.email,
       toName: recipient.name,
-      subject: `Orçamento do seu ${recipient.vehicle.manufacturer} ${recipient.vehicle.model} (${recipient.vehicle.licensePlate})`,
-      html: renderQuotationApprovalEmail({ quotation, recipient, decisionUrl }),
+      subject,
+      html,
       tag: `${quotation.serviceOrderId}--awaiting_approval`,
     });
 
