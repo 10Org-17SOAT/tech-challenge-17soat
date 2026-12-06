@@ -1,13 +1,20 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, count, eq, exists, ilike, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, ne } from 'drizzle-orm';
 import { DATABASE_CONNECTION } from '../../../../shared/config/database/database.constants';
 import type { DrizzleDatabase } from '../../../../shared/config/database/drizzle.provider';
-import { UserRole } from '../../../auth/roles/role.enum';
-import { users } from '../../../auth/infrastructure/persistence/schema';
+import { UserRole } from '../../../auth/public/roles';
+import {
+  DocumentAlreadyTakenError,
+  EmailAlreadyTakenError,
+  USER_PROFILE_STORE,
+  type UserProfileRecord,
+  type UserProfileStore,
+} from '../../../auth/public/user-profile-store';
 import { Mechanic } from '../../domain/mechanic.entity';
 import {
   type ClaimFilter,
   type DeactivateResult,
+  type FindMechanicsFilters,
   type FindMechanicsParams,
   type MechanicRepository,
   type PaginatedResult,
@@ -17,90 +24,65 @@ import {
   DuplicateEmailException,
 } from '../../domain/exceptions/mechanic.exceptions';
 import { MECHANIC_AVAILABILITY } from '../../domain/value-objects/mechanic-availability.enum';
+import type { Specialty } from '../../domain/value-objects/specialty.enum';
 import { mechanicAvailability } from '../persistence/mechanic.schema';
 import { MechanicMapper } from '../mappers/mechanic.mapper';
-import {
-  mechanicProfileSelection,
-  mechanicSelection,
-} from '../mappers/mechanic.mapper';
 
-const PG_UNIQUE_VIOLATION = '23505';
-const DOCUMENT_UNIQUE_INDEX = 'users_document_active_unique';
-const EMAIL_UNIQUE_INDEX = 'users_email_active_unique';
+const ROLE = UserRole.MECHANIC;
 
+type AvailabilityRow = typeof mechanicAvailability.$inferSelect;
+
+/**
+ * A mechanic is the profile auth keeps for a MECHANIC account, read and
+ * written through auth's USER_PROFILE_STORE, plus the availability row this
+ * module owns. Nothing here touches auth's tables: what used to be a join is
+ * two reads, matched by user id.
+ */
 @Injectable()
 export class DrizzleMechanicRepository implements MechanicRepository {
   constructor(
     @Inject(DATABASE_CONNECTION)
     private readonly db: DrizzleDatabase,
+    @Inject(USER_PROFILE_STORE)
+    private readonly profiles: UserProfileStore,
   ) {}
 
+  // Profile first: a duplicate CPF or email must fail before any availability
+  // row exists. Saving leaves the account active, so a mechanic that is
+  // already deactivated (test seeding) is deactivated again last.
   async save(mechanic: Mechanic): Promise<Mechanic> {
     const row = MechanicMapper.toPersistence(mechanic);
 
-    try {
-      await this.db.transaction(async (tx) => {
-        const [updatedProfile] = await tx
-          .update(users)
-          .set(row.profile)
-          .where(
-            and(
-              eq(users.user_id, mechanic.getUserId()),
-              eq(users.role_id, UserRole.MECHANIC),
-            ),
-          )
-          .returning({ id: users.user_id });
-        if (!updatedProfile) {
-          throw new Error('Mechanic user does not exist or has another role.');
-        }
-        await tx
-          .insert(mechanicAvailability)
-          .values(row.availability)
-          .onConflictDoUpdate({
-            target: mechanicAvailability.userId,
-            set: {
-              availability: row.availability.availability,
-              availableSince: row.availability.availableSince,
-              currentServiceOrderId: row.availability.currentServiceOrderId,
-            },
-          });
+    const found = await this.writeProfile(mechanic, row.profile);
+    if (!found) {
+      throw new Error('Mechanic user does not exist or has another role.');
+    }
+    await this.db
+      .insert(mechanicAvailability)
+      .values(row.availability)
+      .onConflictDoUpdate({
+        target: mechanicAvailability.userId,
+        set: {
+          availability: row.availability.availability,
+          availableSince: row.availability.availableSince,
+          currentServiceOrderId: row.availability.currentServiceOrderId,
+        },
       });
-    } catch (error) {
-      const constraint = uniqueViolationConstraint(error);
-      if (constraint === DOCUMENT_UNIQUE_INDEX) {
-        throw new DuplicateCpfException(mechanic.getCpf().getValue(), {
-          cause: error,
-        });
-      }
-      if (constraint === EMAIL_UNIQUE_INDEX) {
-        throw new DuplicateEmailException(mechanic.getEmail().getValue(), {
-          cause: error,
-        });
-      }
-      throw error;
+    if (mechanic.getDeletedAt()) {
+      await this.profiles.deactivate(mechanic.getUserId(), ROLE);
     }
 
     return mechanic;
   }
 
   async findById(id: string): Promise<Mechanic | null> {
-    const rows = await this.db
-      .select(mechanicSelection)
-      .from(users)
-      .innerJoin(
-        mechanicAvailability,
-        eq(mechanicAvailability.userId, users.user_id),
-      )
-      .where(
-        and(
-          eq(users.user_id, id),
-          eq(users.role_id, UserRole.MECHANIC),
-          isNull(users.deleted_at),
-        ),
-      )
-      .limit(1);
-
-    return rows[0] ? MechanicMapper.toDomain(rows[0]) : null;
+    const [profile, availability] = await Promise.all([
+      this.profiles.findById(id, ROLE),
+      this.availabilityOf(id),
+    ]);
+    return profile && availability
+      ? MechanicMapper.toDomain(profile, availability)
+      : null;
   }
 
   async findByUserId(userId: string): Promise<Mechanic | null> {
@@ -109,76 +91,46 @@ export class DrizzleMechanicRepository implements MechanicRepository {
 
   async updateProfile(mechanic: Mechanic): Promise<Mechanic | null> {
     const row = MechanicMapper.toPersistence(mechanic);
-
-    const [updated] = await this.db
-      .update(users)
-      .set(row.profile)
-      .where(
-        and(
-          eq(users.user_id, mechanic.getUserId()),
-          eq(users.role_id, UserRole.MECHANIC),
-          isNull(users.deleted_at),
-        ),
-      )
-      .returning({ id: users.user_id });
-
-    if (!updated) return null;
-    return mechanic;
+    const found = await this.writeProfile(mechanic, row.profile, {
+      onlyIfActive: true,
+    });
+    return found ? mechanic : null;
   }
 
+  // Filtering and paging happen here, after matching the two reads: the
+  // queue order comes from availability, the name and specialty from the
+  // profile. A workshop has tens of mechanics, not thousands.
   async findMany(
     params: FindMechanicsParams,
   ): Promise<PaginatedResult<Mechanic>> {
     const { page, limit, filters } = params;
-    const conditions = [
-      eq(users.role_id, UserRole.MECHANIC),
-      isNull(users.deleted_at),
-    ];
 
-    if (filters?.name) {
-      conditions.push(ilike(users.name, `%${filters.name}%`));
-    }
-    if (filters?.specialty) {
-      conditions.push(
-        sql`${users.attributes} @> ${JSON.stringify({
-          specialties: [filters.specialty],
-        })}::jsonb`,
+    const rows = await this.db
+      .select()
+      .from(mechanicAvailability)
+      .where(
+        filters?.availability
+          ? eq(mechanicAvailability.availability, filters.availability)
+          : undefined,
+      )
+      .orderBy(
+        asc(mechanicAvailability.availableSince),
+        asc(mechanicAvailability.userId),
       );
-    }
-    if (filters?.availability) {
-      conditions.push(
-        eq(mechanicAvailability.availability, filters.availability),
-      );
-    }
+    const profiles = await this.profilesOf(rows);
 
-    const where = and(...conditions);
-
-    const [rows, countRows] = await Promise.all([
-      this.db
-        .select(mechanicSelection)
-        .from(users)
-        .innerJoin(
-          mechanicAvailability,
-          eq(mechanicAvailability.userId, users.user_id),
-        )
-        .where(where)
-        .orderBy(asc(mechanicAvailability.availableSince), asc(users.user_id))
-        .limit(limit)
-        .offset((page - 1) * limit),
-      this.db
-        .select({ total: count() })
-        .from(users)
-        .innerJoin(
-          mechanicAvailability,
-          eq(mechanicAvailability.userId, users.user_id),
-        )
-        .where(where),
-    ]);
-
-    const total = countRows[0]?.total ?? 0;
+    const matching = rows.flatMap((row) => {
+      const profile = profiles.get(row.userId);
+      return profile && matchesFilters(profile, filters)
+        ? [{ profile, row }]
+        : [];
+    });
+    const total = matching.length;
 
     return {
-      data: rows.map((row) => MechanicMapper.toDomain(row)),
+      data: matching
+        .slice((page - 1) * limit, page * limit)
+        .map(({ profile, row }) => MechanicMapper.toDomain(profile, row)),
       total,
       page,
       limit,
@@ -186,73 +138,55 @@ export class DrizzleMechanicRepository implements MechanicRepository {
     };
   }
 
-  // Atomic claim: selects exactly one candidate by FIFO (oldest availableSince),
-  // optionally filtered by specialty, and transitions it to ALLOCATED. The
-  // FOR UPDATE SKIP LOCKED row lock serializes concurrent claims on the same
-  // mechanic — exactly one wins, the rest skip it and pick another (or none).
+  // Atomic claim: walks the AVAILABLE queue in FIFO order (oldest
+  // availableSince first), skipping mechanics whose account is gone or who
+  // lack the specialty, and tries a conditional UPDATE on each. The update
+  // only matches while the row is still AVAILABLE, so of two concurrent
+  // claims on the same mechanic exactly one wins; the other moves on to the
+  // next candidate (or finds none).
   async claimIfAvailable(filter: ClaimFilter): Promise<Mechanic | null> {
-    return this.db.transaction(async (tx) => {
-      const conditions = [
+    const queue = await this.db
+      .select()
+      .from(mechanicAvailability)
+      .where(
         eq(mechanicAvailability.availability, MECHANIC_AVAILABILITY.Available),
-        exists(
-          tx
-            .select({ one: sql`1` })
-            .from(users)
-            .where(
-              and(
-                eq(users.user_id, mechanicAvailability.userId),
-                eq(users.role_id, UserRole.MECHANIC),
-                isNull(users.deleted_at),
-                filter.specialty === undefined
-                  ? undefined
-                  : sql`${users.attributes} @> ${JSON.stringify({
-                      specialties: [filter.specialty],
-                    })}::jsonb`,
-              ),
-            ),
-        ),
-      ];
+      )
+      .orderBy(
+        asc(mechanicAvailability.availableSince),
+        asc(mechanicAvailability.userId),
+      );
+    const profiles = await this.profilesOf(queue);
 
-      const [candidate] = await tx
-        .select()
-        .from(mechanicAvailability)
-        .where(and(...conditions))
-        .orderBy(
-          asc(mechanicAvailability.availableSince),
-          asc(mechanicAvailability.userId),
-        )
-        .limit(1)
-        .for('update', { skipLocked: true });
-
-      if (!candidate) {
-        return null;
+    for (const candidate of queue) {
+      const profile = profiles.get(candidate.userId);
+      if (!profile) continue;
+      if (
+        filter.specialty !== undefined &&
+        !hasSpecialty(profile, filter.specialty)
+      ) {
+        continue;
       }
 
-      const [claimed] = await tx
+      const [claimed] = await this.db
         .update(mechanicAvailability)
         .set({
           availability: MECHANIC_AVAILABILITY.Allocated,
           currentServiceOrderId: filter.serviceOrderId,
         })
-        .where(eq(mechanicAvailability.userId, candidate.userId))
-        .returning();
-
-      if (!claimed) return null;
-      const [profile] = await tx
-        .select(mechanicProfileSelection)
-        .from(users)
         .where(
           and(
-            eq(users.user_id, candidate.userId),
-            eq(users.role_id, UserRole.MECHANIC),
-            isNull(users.deleted_at),
+            eq(mechanicAvailability.userId, candidate.userId),
+            eq(
+              mechanicAvailability.availability,
+              MECHANIC_AVAILABILITY.Available,
+            ),
           ),
         )
-        .limit(1);
-      return profile
-        ? MechanicMapper.toDomain({ ...profile, ...claimed })
-        : null;
-    });
+        .returning();
+      if (claimed) return MechanicMapper.toDomain(profile, claimed);
+    }
+
+    return null;
   }
 
   // Atomic release: conditional update prevents releasing a mechanic no longer
@@ -261,7 +195,10 @@ export class DrizzleMechanicRepository implements MechanicRepository {
     mechanicId: string,
     serviceOrderId: string,
   ): Promise<Mechanic | null> {
-    const released = await this.db
+    const profile = await this.profiles.findById(mechanicId, ROLE);
+    if (!profile) return null;
+
+    const [released] = await this.db
       .update(mechanicAvailability)
       .set({
         availability: MECHANIC_AVAILABILITY.Available,
@@ -276,91 +213,120 @@ export class DrizzleMechanicRepository implements MechanicRepository {
             MECHANIC_AVAILABILITY.Allocated,
           ),
           eq(mechanicAvailability.currentServiceOrderId, serviceOrderId),
-          exists(
-            this.db
-              .select({ one: sql`1` })
-              .from(users)
-              .where(
-                and(
-                  eq(users.user_id, mechanicAvailability.userId),
-                  eq(users.role_id, UserRole.MECHANIC),
-                  isNull(users.deleted_at),
-                ),
-              ),
+        ),
+      )
+      .returning();
+
+    return released ? MechanicMapper.toDomain(profile, released) : null;
+  }
+
+  // Atomic deactivation: conditional update prevents deactivating a mechanic
+  // claimed in between (deactivate-vs-claim race). When the update touches 0
+  // rows, a follow-up read distinguishes "allocated" from "not found" so the
+  // use case can map them to 409 and 404. The account is soft-deleted only
+  // after the availability flip won.
+  async deactivateIfNotAllocated(
+    mechanicId: string,
+  ): Promise<DeactivateResult> {
+    const profile = await this.profiles.findById(mechanicId, ROLE);
+    if (!profile) {
+      return { status: 'not-found' };
+    }
+
+    const [deactivated] = await this.db
+      .update(mechanicAvailability)
+      .set({ availability: MECHANIC_AVAILABILITY.Inactive })
+      .where(
+        and(
+          eq(mechanicAvailability.userId, mechanicId),
+          ne(
+            mechanicAvailability.availability,
+            MECHANIC_AVAILABILITY.Allocated,
           ),
         ),
       )
       .returning();
 
-    return released[0] ? this.findById(mechanicId) : null;
+    if (!deactivated) {
+      return (await this.availabilityOf(mechanicId))
+        ? { status: 'allocated' }
+        : { status: 'not-found' };
+    }
+
+    await this.profiles.deactivate(mechanicId, ROLE);
+    return { status: 'deactivated' };
   }
 
-  // Atomic deactivation: conditional update prevents deactivating a mechanic
-  // claimed in between (deactivate-vs-claim race). When the update touches 0
-  // rows, a follow-up SELECT distinguishes "allocated" from "not found /
-  // already deactivated" so the use case can map them to 409 and 404.
-  async deactivateIfNotAllocated(
-    mechanicId: string,
-  ): Promise<DeactivateResult> {
-    const deactivated = await this.db.transaction(async (tx) => {
-      const now = new Date();
-      const rows = await tx
-        .update(mechanicAvailability)
-        .set({ availability: MECHANIC_AVAILABILITY.Inactive })
-        .where(
-          and(
-            eq(mechanicAvailability.userId, mechanicId),
-            sql`${mechanicAvailability.availability} != ${MECHANIC_AVAILABILITY.Allocated}`,
-            exists(
-              tx
-                .select({ one: sql`1` })
-                .from(users)
-                .where(
-                  and(
-                    eq(users.user_id, mechanicAvailability.userId),
-                    eq(users.role_id, UserRole.MECHANIC),
-                    isNull(users.deleted_at),
-                  ),
-                ),
-            ),
-          ),
-        )
-        .returning();
-      if (rows[0]) {
-        await tx
-          .update(users)
-          .set({ deleted_at: now, updated_at: now })
-          .where(eq(users.user_id, mechanicId));
+  private async writeProfile(
+    mechanic: Mechanic,
+    profile: ReturnType<typeof MechanicMapper.toPersistence>['profile'],
+    options?: { onlyIfActive?: boolean },
+  ): Promise<boolean> {
+    try {
+      return await this.profiles.saveProfile(
+        mechanic.getUserId(),
+        ROLE,
+        profile,
+        options,
+      );
+    } catch (error) {
+      if (error instanceof DocumentAlreadyTakenError) {
+        throw new DuplicateCpfException(mechanic.getCpf().getValue(), {
+          cause: error,
+        });
       }
-      return rows;
-    });
-
-    if (deactivated[0]) {
-      return { status: 'deactivated' };
+      if (error instanceof EmailAlreadyTakenError) {
+        throw new DuplicateEmailException(mechanic.getEmail().getValue(), {
+          cause: error,
+        });
+      }
+      throw error;
     }
+  }
 
-    const mechanic = await this.findById(mechanicId);
-    if (!mechanic) {
-      return { status: 'not-found' };
-    }
+  private async availabilityOf(
+    userId: string,
+  ): Promise<AvailabilityRow | undefined> {
+    const [row] = await this.db
+      .select()
+      .from(mechanicAvailability)
+      .where(eq(mechanicAvailability.userId, userId))
+      .limit(1);
+    return row;
+  }
 
-    return { status: 'allocated' };
+  /** Active mechanic profiles for these rows, by user id. */
+  private async profilesOf(
+    rows: AvailabilityRow[],
+  ): Promise<Map<string, UserProfileRecord>> {
+    const profiles = await this.profiles.findByIds(
+      rows.map((row) => row.userId),
+      ROLE,
+    );
+    return new Map(profiles.map((profile) => [profile.userId, profile]));
   }
 }
 
-function uniqueViolationConstraint(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null) {
-    return undefined;
+function hasSpecialty(
+  profile: UserProfileRecord,
+  specialty: Specialty,
+): boolean {
+  const specialties = profile.attributes.specialties;
+  return Array.isArray(specialties) && specialties.includes(specialty);
+}
+
+function matchesFilters(
+  profile: UserProfileRecord,
+  filters: FindMechanicsFilters | undefined,
+): boolean {
+  if (
+    filters?.name &&
+    !profile.name.toLowerCase().includes(filters.name.toLowerCase())
+  ) {
+    return false;
   }
-  const candidate = error as {
-    code?: unknown;
-    constraint?: unknown;
-    cause?: unknown;
-  };
-  if (candidate.code === PG_UNIQUE_VIOLATION) {
-    return typeof candidate.constraint === 'string'
-      ? candidate.constraint
-      : undefined;
+  if (filters?.specialty && !hasSpecialty(profile, filters.specialty)) {
+    return false;
   }
-  return uniqueViolationConstraint(candidate.cause);
+  return true;
 }

@@ -12,7 +12,7 @@ import { users } from './../src/modules/auth/infrastructure/persistence/schema';
 import { CLEANUP_TABLES } from './fixtures';
 
 // Exercises the Drizzle adapter against a real Postgres: the atomic claim
-// semantics (FOR UPDATE SKIP LOCKED + conditional updates) live in SQL, so the
+// semantics (conditional updates) live in SQL, so the
 // in-memory fake alone cannot prove them.
 describe('Mechanic persistence (e2e)', () => {
   let app: INestApplication;

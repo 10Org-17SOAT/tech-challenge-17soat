@@ -1,7 +1,28 @@
+import type { UserProfileRecord } from '../../../auth/public/user-profile-store';
 import { MechanicMapper } from './mechanic.mapper';
 import { Mechanic } from '../../domain/mechanic.entity';
 import { InvalidCpfException } from '../../domain/exceptions/mechanic.exceptions';
 import { MECHANIC_AVAILABILITY } from '../../domain/value-objects/mechanic-availability.enum';
+
+// Fixtures stay flat; the mapper takes the profile record and the
+// availability row separately.
+const restore = ({
+  availability,
+  availableSince,
+  currentServiceOrderId,
+  ...profile
+}: Omit<UserProfileRecord, 'attributes'> & {
+  attributes: Record<string, unknown>;
+  availability: string;
+  availableSince: Date;
+  currentServiceOrderId: string | null;
+}): Mechanic =>
+  MechanicMapper.toDomain(profile, {
+    userId: profile.userId,
+    availability,
+    availableSince,
+    currentServiceOrderId,
+  });
 
 describe('MechanicMapper', () => {
   const makeMechanic = (): Mechanic =>
@@ -21,7 +42,6 @@ describe('MechanicMapper', () => {
 
       const { profile, availability } = MechanicMapper.toPersistence(mechanic);
 
-      expect(profile.user_id).toBe(mechanic.getUserId());
       expect(profile.name).toBe('John Doe');
       expect(profile.document).toBe('11144477735');
       expect(profile.email).toBe('john.doe@example.com');
@@ -57,7 +77,7 @@ describe('MechanicMapper', () => {
       mechanic.claim('OS-1');
       const { profile, availability } = MechanicMapper.toPersistence(mechanic);
 
-      const restored = MechanicMapper.toDomain({
+      const restored = restore({
         userId: mechanic.getUserId(),
         name: mechanic.getName(),
         email: mechanic.getEmail().getValue(),
@@ -100,7 +120,7 @@ describe('MechanicMapper', () => {
       const persistence = MechanicMapper.toPersistence(mechanic);
 
       expect(() =>
-        MechanicMapper.toDomain({
+        restore({
           userId: mechanic.getUserId(),
           name: mechanic.getName(),
           email: mechanic.getEmail().getValue(),
@@ -122,7 +142,7 @@ describe('MechanicMapper', () => {
       const persistence = MechanicMapper.toPersistence(mechanic);
 
       expect(() =>
-        MechanicMapper.toDomain({
+        restore({
           userId: mechanic.getUserId(),
           name: mechanic.getName(),
           email: mechanic.getEmail().getValue(),
@@ -144,7 +164,7 @@ describe('MechanicMapper', () => {
       const persistence = MechanicMapper.toPersistence(mechanic);
 
       expect(() =>
-        MechanicMapper.toDomain({
+        restore({
           userId: mechanic.getUserId(),
           name: mechanic.getName(),
           email: 'not-an-email',
@@ -166,7 +186,7 @@ describe('MechanicMapper', () => {
       const persistence = MechanicMapper.toPersistence(mechanic);
 
       expect(() =>
-        MechanicMapper.toDomain({
+        restore({
           userId: mechanic.getUserId(),
           name: mechanic.getName(),
           email: mechanic.getEmail().getValue(),
@@ -188,7 +208,7 @@ describe('MechanicMapper', () => {
       const persistence = MechanicMapper.toPersistence(mechanic);
 
       expect(() =>
-        MechanicMapper.toDomain({
+        restore({
           userId: mechanic.getUserId(),
           name: mechanic.getName(),
           email: mechanic.getEmail().getValue(),
