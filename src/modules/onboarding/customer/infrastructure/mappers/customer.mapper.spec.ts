@@ -4,7 +4,8 @@ import { Document } from '../../domain/value-objects/document.value-object';
 import { Email } from '../../domain/value-objects/email.value-object';
 import { Phone } from '../../domain/value-objects/phone.value-object';
 import { Address } from '../../domain/value-objects/address.value-object';
-import { CustomerMapper, type CustomerRow } from './customer.mapper';
+import type { UserProfileRecord } from '../../../../auth/public/user-profile-store';
+import { CustomerMapper } from './customer.mapper';
 
 const makePfCustomer = (): Customer =>
   Customer.create({
@@ -29,12 +30,11 @@ const makePfCustomer = (): Customer =>
   });
 
 describe('CustomerMapper', () => {
-  it('maps an entity to a complete persistence row', () => {
+  it('maps an entity to the complete profile it stores', () => {
     const customer = makePfCustomer();
 
     const row = CustomerMapper.toPersistence(customer);
 
-    expect(row.user_id).toBe(customer.getUserId());
     expect(row.document).toBe('11144477735');
     expect(row.name).toBe('John Doe');
     expect(row.email).toBe('john.doe@example.com');
@@ -55,18 +55,15 @@ describe('CustomerMapper', () => {
         zipCode: '01310100',
       }),
     });
-    expect(row.updated_at).toBeInstanceOf(Date);
-    expect(row.deleted_at).toBeNull();
+    expect(row.updatedAt).toBeInstanceOf(Date);
   });
 
-  it('restores a PJ entity from a persistence row', () => {
+  it('restores a PJ entity from a profile record', () => {
     const now = new Date();
-    const row: CustomerRow = {
-      user_id: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11',
+    const row: UserProfileRecord = {
+      userId: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11',
       name: 'Acme LTDA',
       email: 'contato@acme.com.br',
-      password_hash: 'hash',
-      role_id: 4,
       document: '11444777000161',
       phone: { countryCode: '55', areaCode: '11', number: '33334444' },
       attributes: {
@@ -83,14 +80,14 @@ describe('CustomerMapper', () => {
           zipCode: '01302000',
         },
       },
-      created_at: now,
-      updated_at: now,
-      deleted_at: null,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
     };
 
     const customer = CustomerMapper.toDomain(row);
 
-    expect(customer.getId()).toBe(row.user_id);
+    expect(customer.getId()).toBe(row.userId);
     expect(customer.getPersonType()).toBe(PersonType.CNPJ);
     expect(customer.getDocument().getValue()).toBe('11444777000161');
     expect(customer.getDocument().getType()).toBe(PersonType.CNPJ);
@@ -109,47 +106,40 @@ describe('CustomerMapper', () => {
     const primitives = original.toPrimitives();
 
     const restored = CustomerMapper.toDomain({
-      user_id: original.getUserId(),
+      userId: original.getUserId(),
       name: primitives.name ?? '',
       email: primitives.email,
-      password_hash: 'hash',
-      role_id: 4,
       document: primitives.document,
       phone: primitives.phone,
       attributes: persistence.attributes,
-      created_at: primitives.createdAt,
-      updated_at: persistence.updated_at,
-      deleted_at: persistence.deleted_at,
+      createdAt: primitives.createdAt,
+      updatedAt: persistence.updatedAt,
+      deletedAt: null,
     });
 
     expect(restored.equals(original)).toBe(true);
     expect(restored.toPrimitives()).toEqual(original.toPrimitives());
   });
 
-  it('preserves soft delete through the round trip', () => {
+  it('restores the deletion timestamp from the record', () => {
     const customer = makePfCustomer();
-    customer.softDelete();
-
     const row = CustomerMapper.toPersistence(customer);
-
-    expect(row.deleted_at).toBeInstanceOf(Date);
-
     const primitives = customer.toPrimitives();
+    const deletedAt = new Date();
+
     const restored = CustomerMapper.toDomain({
-      user_id: customer.getUserId(),
+      userId: customer.getUserId(),
       name: primitives.name ?? '',
       email: primitives.email,
-      password_hash: 'hash',
-      role_id: 4,
       document: primitives.document,
       phone: primitives.phone,
       attributes: row.attributes,
-      created_at: primitives.createdAt,
-      updated_at: row.updated_at,
-      deleted_at: row.deleted_at,
+      createdAt: primitives.createdAt,
+      updatedAt: deletedAt,
+      deletedAt,
     });
 
-    expect(restored.getDeletedAt()).not.toBeNull();
+    expect(restored.getDeletedAt()).toBe(deletedAt);
   });
 
   it('fails fast when the user has no document yet', () => {
@@ -159,17 +149,15 @@ describe('CustomerMapper', () => {
 
     expect(() =>
       CustomerMapper.toDomain({
-        user_id: original.getUserId(),
+        userId: original.getUserId(),
         name: primitives.name ?? '',
         email: primitives.email,
-        password_hash: 'hash',
-        role_id: 4,
         document: null,
         phone: primitives.phone,
         attributes: persistence.attributes,
-        created_at: primitives.createdAt,
-        updated_at: persistence.updated_at,
-        deleted_at: null,
+        createdAt: primitives.createdAt,
+        updatedAt: persistence.updatedAt,
+        deletedAt: null,
       }),
     ).toThrow('Customer user is missing a document or phone.');
   });
