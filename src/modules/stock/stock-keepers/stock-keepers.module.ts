@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { UserProfilesModule } from '../../auth/user-profiles.module';
 import { CreateStockKeeperUseCase } from './application/create-stock-keeper.usecase';
 import { DeleteStockKeeperUseCase } from './application/delete-stock-keeper.usecase';
 import { GetStockKeeperUseCase } from './application/get-stock-keeper.usecase';
@@ -20,6 +21,7 @@ import { StockKeeperDirectoryQueryImpl } from './public/stock-keeper-directory.q
  * the profile is stored stays this module's business.
  */
 @Module({
+  imports: [UserProfilesModule],
   controllers: [StockKeepersController],
   providers: [
     {
