@@ -6,8 +6,8 @@ import { UserEmailAlreadyExistsError } from '../../domain/errors/user-errors';
 import { User } from '../../domain/user.entity';
 import { PaginatedUsers, UserRepository } from '../../domain/user.repository';
 import { users } from './schema';
+import { uniqueViolationConstraint } from './unique-violation';
 
-const PG_UNIQUE_VIOLATION = '23505';
 const EMAIL_UNIQUE_INDEX = 'users_email_active_unique';
 
 type UserRow = typeof users.$inferSelect;
@@ -103,21 +103,4 @@ export class DrizzleUserRepository implements UserRepository {
       .set({ deleted_at: now, updated_at: now })
       .where(and(eq(users.user_id, id), isNull(users.deleted_at)));
   }
-}
-
-// Drizzle wraps the driver error, so the SQLSTATE and constraint name live
-// somewhere down the `cause` chain.
-function uniqueViolationConstraint(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null) return undefined;
-  const candidate = error as {
-    code?: unknown;
-    constraint?: unknown;
-    cause?: unknown;
-  };
-  if (candidate.code === PG_UNIQUE_VIOLATION) {
-    return typeof candidate.constraint === 'string'
-      ? candidate.constraint
-      : undefined;
-  }
-  return uniqueViolationConstraint(candidate.cause);
 }
