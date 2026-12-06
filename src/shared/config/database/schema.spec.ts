@@ -40,8 +40,9 @@ describe('database schemas', () => {
   it('keeps mechanic allocation indexed and constrained separately', () => {
     const config = getTableConfig(mechanicAvailability);
 
-    expect(config.foreignKeys).toHaveLength(1);
-    expect(config.foreignKeys[0].reference().foreignTable).toBe(users);
+    // References the mechanic's account by identity only: no foreign key
+    // crosses into auth.
+    expect(config.foreignKeys).toHaveLength(0);
     expect(config.checks.map((check) => check.name)).toEqual([
       'mechanic_availability_valid',
     ]);
@@ -65,9 +66,13 @@ describe('database schemas', () => {
     ).toEqual(['supplies_name_active_unique']);
   });
 
-  it('points vehicle ownership at users', () => {
-    const [ownerKey] = getTableConfig(vehiclesTable).foreignKeys;
+  it('references the vehicle owner by identity, without a foreign key into auth', () => {
+    const config = getTableConfig(vehiclesTable);
+    const owner = config.columns.find(
+      (column) => column.name === 'customer_id',
+    );
 
-    expect(ownerKey.reference().foreignTable).toBe(users);
+    expect(config.foreignKeys).toHaveLength(0);
+    expect(owner?.notNull).toBe(true);
   });
 });
