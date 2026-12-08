@@ -15,6 +15,8 @@
 API de gestão de ordens de serviço para uma oficina mecânica de veículos, desenvolvida como parte do curso de Arquitetura de Software da FIAP (Tech Challenge — SOAT 17).
 
 > 📌 Este README descreve a entrega da **Fase 2**. O código da **Fase 1** está congelado na [release v1.0.0](../../releases/tag/v1.0.0).
+>
+> 🚧 A **Fase 3** está em andamento e divide a solução em quatro repositórios: veja [Repositórios do projeto](#repositorios).
 
 | | |
 |---|---|
@@ -24,6 +26,7 @@ API de gestão de ordens de serviço para uma oficina mecânica de veículos, de
 | 🎬 **Vídeo de demonstração** | _a publicar_ |
 
 <div align="center">
+  <a href="#repositorios">Repositórios</a> •
   <a href="#fase-2">Fase 2</a> •
   <a href="#visao-geral">Visão Geral</a> •
   <a href="#arquitetura">Arquitetura</a> •
@@ -41,6 +44,48 @@ API de gestão de ordens de serviço para uma oficina mecânica de veículos, de
   <a href="#resolucao-de-problemas">Resolução de Problemas</a> •
   <a href="#licenca">Licença</a>
 </div>
+
+<h2 id="repositorios">🗂️ Repositórios do projeto</h2>
+
+A solução da Fase 3 está dividida em quatro repositórios, cada um com uma responsabilidade:
+
+| Repositório | Responsabilidade |
+|---|---|
+| [`tech-challenge-lambda`](https://github.com/10Org-17SOAT/tech-challenge-lambda) | Função serverless de autenticação, em Go: recebe o CPF, consulta o cliente no banco e devolve um JWT |
+| [`tech-challenge-infra-k8s`](https://github.com/10Org-17SOAT/tech-challenge-infra-k8s) | Terraform da infraestrutura do cluster: rede (VPC, sub-redes) e cluster EKS |
+| [`tech-challenge-infra-db`](https://github.com/10Org-17SOAT/tech-challenge-infra-db) | Terraform do banco gerenciado: instância RDS PostgreSQL, acesso de rede, parâmetros, credenciais e backup |
+| [`tech-challenge-17soat`](https://github.com/10Org-17SOAT/tech-challenge-17soat) | Aplicação principal (API NestJS): código, schema e migrações do banco, imagem Docker e manifests Kubernetes |
+
+Dependências previstas entre eles:
+
+```text
+infra-k8s ──(VPC, sub-redes)───────────▶ infra-db
+infra-k8s ──(cluster EKS)──────────────▶ aplicação
+infra-db  ──(endpoint, credenciais)────▶ aplicação, lambda
+lambda    ──(JWT do cliente)───────────▶ chamadas às rotas protegidas da aplicação
+```
+
+### Fluxo de branches
+
+Os quatro repositórios seguem o mesmo fluxo:
+
+- `develop`: integração; toda mudança entra por Pull Request a partir de uma branch de feature
+- `staging`: homologação
+- `main`: produção, protegida; só recebe mudanças por Pull Request
+
+### Responsabilidade deste repositório
+
+Este é o repositório da **aplicação principal**. Fica aqui:
+
+- O código da API (NestJS), seus testes e a documentação da API
+- O schema do banco e as migrações (Drizzle); o banco em si é provisionado pelo `tech-challenge-infra-db`
+- A imagem Docker, publicada no Docker Hub
+- Os manifests Kubernetes (kustomize) e o deploy da aplicação no cluster
+
+Não fica aqui o provisionamento do cluster e do banco. O diretório
+[`infra/`](./infra) é a infraestrutura da Fase 2 (K3s numa EC2 e RDS); na Fase 3
+ela passa para o `tech-challenge-infra-k8s` (EKS) e o `tech-challenge-infra-db`
+(RDS), e o diretório deixa de ser a fonte da infraestrutura.
 
 <h2 id="fase-2">🎯 Fase 2</h2>
 
