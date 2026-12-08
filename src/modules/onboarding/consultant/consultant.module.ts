@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { UserProfilesModule } from '../../auth/user-profiles.module';
 import { DatabaseModule } from '../../../shared/config/database/database.module';
 import { CreateConsultantUseCase } from './application/create-consultant.usecase';
 import { DeleteConsultantUseCase } from './application/delete-consultant.usecase';
@@ -12,7 +13,7 @@ import { CONSULTANT_DIRECTORY_QUERY } from './public/consultant-directory.query'
 import { ConsultantDirectoryQueryImpl } from './public/consultant-directory.query.impl';
 
 @Module({
-  imports: [DatabaseModule],
+  imports: [DatabaseModule, UserProfilesModule],
   controllers: [ConsultantsController],
   providers: [
     { provide: CONSULTANT_REPOSITORY, useClass: DrizzleConsultantRepository },

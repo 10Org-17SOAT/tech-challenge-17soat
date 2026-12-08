@@ -7,17 +7,15 @@ import {
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core';
-import { users } from '../../../auth/infrastructure/persistence/schema';
 
 export const mechanicAvailability = pgTable(
   'mechanic_availability',
   {
-    userId: uuid('user_id')
-      .notNull()
-      .primaryKey()
-      .references(() => users.user_id, {
-        onDelete: 'cascade',
-      }),
+    // The mechanic's account in auth's users, referenced by identity only: no
+    // foreign key crosses into auth. Reads go through auth's profile store,
+    // which only returns active users, so a row left behind by a deleted
+    // account is ignored.
+    userId: uuid('user_id').notNull().primaryKey(),
     availability: varchar('availability', { length: 16 }).notNull(),
     availableSince: timestamp('available_since', {
       withTimezone: true,

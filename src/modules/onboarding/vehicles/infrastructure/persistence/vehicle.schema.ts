@@ -7,17 +7,16 @@ import {
   varchar,
   index,
 } from 'drizzle-orm/pg-core';
-import { users } from '../../../../auth/infrastructure/persistence/schema';
 
 export const vehiclesTable = pgTable(
   'vehicles',
   {
     vehicle_id: uuid('vehicle_id').primaryKey().defaultRandom(),
     // Every vehicle has an owner. The quotation approval email reaches the
-    // customer through this column — see VehicleCatalogQuery.
-    customerId: uuid('customer_id')
-      .notNull()
-      .references(() => users.user_id),
+    // customer through this column — see VehicleCatalogQuery. It points at a
+    // user in auth by identity only, with no foreign key across the boundary:
+    // CreateVehicleUseCase checks the owner through CUSTOMER_CONTACT_QUERY.
+    customerId: uuid('customer_id').notNull(),
     licensePlate: varchar('license_plate', { length: 20 }).unique().notNull(),
     model: varchar('model', { length: 100 }).notNull(),
     year: integer('year').notNull(),

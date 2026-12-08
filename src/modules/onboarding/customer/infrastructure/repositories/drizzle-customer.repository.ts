@@ -1,18 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { UserRole } from '../../../../auth/public/roles';
 import {
-  and,
-  asc,
-  count,
-  eq,
-  ilike,
-  isNotNull,
-  isNull,
-  sql,
-} from 'drizzle-orm';
-import { DATABASE_CONNECTION } from '../../../../../shared/config/database/database.constants';
-import type { DrizzleDatabase } from '../../../../../shared/config/database/drizzle.provider';
-import { UserRole } from '../../../../auth/roles/role.enum';
-import { users } from '../../../../auth/infrastructure/persistence/schema';
+  DocumentAlreadyTakenError,
+  EmailAlreadyTakenError,
+  USER_PROFILE_STORE,
+  type UserProfileStore,
+} from '../../../../auth/public/user-profile-store';
 import { Customer } from '../../domain/customer.entity';
 import {
   type CustomerRepository,
@@ -25,135 +18,77 @@ import {
 } from '../../domain/exceptions/customer.exceptions';
 import { CustomerMapper } from '../mappers/customer.mapper';
 
-const PG_UNIQUE_VIOLATION = '23505';
-const DOCUMENT_UNIQUE_INDEX = 'users_document_active_unique';
-const EMAIL_UNIQUE_INDEX = 'users_email_active_unique';
+const ROLE = UserRole.CUSTOMER;
 
+/**
+ * Customers live in auth's users; this adapter reads and writes them only
+ * through auth's published USER_PROFILE_STORE.
+ */
 @Injectable()
 export class DrizzleCustomerRepository implements CustomerRepository {
   constructor(
-    @Inject(DATABASE_CONNECTION)
-    private readonly db: DrizzleDatabase,
+    @Inject(USER_PROFILE_STORE) private readonly profiles: UserProfileStore,
   ) {}
 
   async save(customer: Customer): Promise<Customer> {
-    const row = CustomerMapper.toPersistence(customer);
+    const profile = CustomerMapper.toPersistence(customer);
 
+    let found: boolean;
     try {
-      const [updated] = await this.db
-        .update(users)
-        .set({
-          name: row.name,
-          email: row.email,
-          document: row.document,
-          phone: row.phone,
-          attributes: row.attributes,
-          updated_at: row.updated_at,
-          deleted_at: row.deleted_at,
-        })
-        .where(
-          and(
-            eq(users.user_id, row.user_id),
-            eq(users.role_id, UserRole.CUSTOMER),
-          ),
-        )
-        .returning({ id: users.user_id });
-      if (!updated) {
-        throw new Error('Customer user does not exist or has another role.');
-      }
+      found = customer.getDeletedAt()
+        ? await this.profiles.deactivate(customer.getUserId(), ROLE)
+        : await this.profiles.saveProfile(customer.getUserId(), ROLE, profile);
     } catch (error) {
-      const constraint = uniqueViolationConstraint(error);
-      if (constraint === DOCUMENT_UNIQUE_INDEX) {
-        throw new DuplicateDocumentException(row.document, { cause: error });
+      if (error instanceof DocumentAlreadyTakenError) {
+        throw new DuplicateDocumentException(profile.document, {
+          cause: error,
+        });
       }
-      if (constraint === EMAIL_UNIQUE_INDEX) {
-        throw new DuplicateEmailException(row.email, { cause: error });
+      if (error instanceof EmailAlreadyTakenError) {
+        throw new DuplicateEmailException(profile.email, { cause: error });
       }
       throw error;
+    }
+    if (!found) {
+      throw new Error('Customer user does not exist or has another role.');
     }
 
     return customer;
   }
 
   async findById(id: string): Promise<Customer | null> {
-    const rows = await this.db
-      .select()
-      .from(users)
-      .where(
-        and(
-          eq(users.user_id, id),
-          eq(users.role_id, UserRole.CUSTOMER),
-          isNull(users.deleted_at),
-          isNotNull(users.document),
-        ),
-      )
-      .limit(1);
-
-    return rows[0] ? CustomerMapper.toDomain(rows[0]) : null;
+    const record = await this.profiles.findById(id, ROLE);
+    // An account whose profile was not filled in yet is not a customer.
+    return record && record.document !== null
+      ? CustomerMapper.toDomain(record)
+      : null;
   }
 
   async findByDocument(document: string): Promise<Customer | null> {
-    const rows = await this.db
-      .select()
-      .from(users)
-      .where(
-        and(
-          eq(users.document, document),
-          eq(users.role_id, UserRole.CUSTOMER),
-          isNull(users.deleted_at),
-        ),
-      )
-      .limit(1);
-
-    return rows[0] ? CustomerMapper.toDomain(rows[0]) : null;
+    const record = await this.profiles.findByDocument(document, ROLE);
+    return record ? CustomerMapper.toDomain(record) : null;
   }
 
   async findAll(params: FindAllParams): Promise<PaginatedResult<Customer>> {
     const { page, limit, filters } = params;
-    const conditions = [
-      eq(users.role_id, UserRole.CUSTOMER),
-      isNull(users.deleted_at),
-      // Skips users created with this role whose profile was not filled yet.
-      isNotNull(users.document),
-    ];
 
-    if (filters?.personType) {
-      conditions.push(
-        sql`${users.attributes}->>'personType' = ${filters.personType}`,
-      );
-    }
-    if (filters?.name) {
-      conditions.push(
-        ilike(
-          sql`coalesce(${users.attributes}->>'tradeName', ${users.attributes}->>'corporateName', ${users.name})`,
-          `%${filters.name}%`,
-        ),
-      );
-    }
-    if (filters?.document) {
-      conditions.push(eq(users.document, filters.document));
-    }
-    if (filters?.email) {
-      conditions.push(eq(users.email, filters.email));
-    }
-
-    const where = and(...conditions);
-
-    const [rows, countRows] = await Promise.all([
-      this.db
-        .select()
-        .from(users)
-        .where(where)
-        .orderBy(asc(users.created_at), asc(users.user_id))
-        .limit(limit)
-        .offset((page - 1) * limit),
-      this.db.select({ total: count() }).from(users).where(where),
-    ]);
-
-    const total = countRows[0]?.total ?? 0;
+    // `name` matches the account name, which CustomerMapper keeps equal to the
+    // display name: the individual's name, or the company's trade name.
+    const { items, total } = await this.profiles.list(
+      ROLE,
+      {
+        name: filters?.name,
+        document: filters?.document,
+        email: filters?.email,
+        attributesContaining: filters?.personType
+          ? { personType: filters.personType }
+          : undefined,
+      },
+      { page, limit },
+    );
 
     return {
-      data: rows.map((row) => CustomerMapper.toDomain(row)),
+      data: items.map((record) => CustomerMapper.toDomain(record)),
       total,
       page,
       limit,
@@ -162,32 +97,6 @@ export class DrizzleCustomerRepository implements CustomerRepository {
   }
 
   async delete(id: string): Promise<void> {
-    await this.db
-      .update(users)
-      .set({ deleted_at: new Date(), updated_at: new Date() })
-      .where(
-        and(
-          eq(users.user_id, id),
-          eq(users.role_id, UserRole.CUSTOMER),
-          isNull(users.deleted_at),
-        ),
-      );
+    await this.profiles.deactivate(id, ROLE);
   }
-}
-
-function uniqueViolationConstraint(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null) {
-    return undefined;
-  }
-  const candidate = error as {
-    code?: unknown;
-    constraint?: unknown;
-    cause?: unknown;
-  };
-  if (candidate.code === PG_UNIQUE_VIOLATION) {
-    return typeof candidate.constraint === 'string'
-      ? candidate.constraint
-      : undefined;
-  }
-  return uniqueViolationConstraint(candidate.cause);
 }

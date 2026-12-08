@@ -58,8 +58,9 @@ export interface UpdateMechanicProfileProps {
  *
  * - **Production (source of truth): the SQL layer.** Transitions are executed
  *   atomically by the repository (`claimIfAvailable`, `releaseIfAllocated`,
- *   `deactivateIfNotAllocated`) using conditional UPDATEs with row locking
- *   (`FOR UPDATE SKIP LOCKED`), which is what makes concurrent claims safe.
+ *   `deactivateIfNotAllocated`) using conditional UPDATEs that only match
+ *   while the row is still in the expected state, which is what makes
+ *   concurrent claims safe.
  * - **Reference semantics: the entity methods below.** `claim()`, `release()`
  *   and `deactivate()` encode the same transition rules for the in-memory fake
  *   and for test seeding. They are NOT used by the Drizzle adapter.

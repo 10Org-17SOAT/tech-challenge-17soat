@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { UserProfilesModule } from '../auth/user-profiles.module';
 import { DatabaseModule } from '../../shared/config/database/database.module';
 import { MECHANIC_REPOSITORY } from './domain/repository/mechanic.repository';
 import { DrizzleMechanicRepository } from './infrastructure/repositories/drizzle-mechanic.repository';
@@ -13,7 +14,7 @@ import { ReleaseMechanicUseCase } from './application/use-cases/release-mechanic
 import { MechanicController } from './presentation/controllers/mechanic.controller';
 
 @Module({
-  imports: [DatabaseModule],
+  imports: [DatabaseModule, UserProfilesModule],
   controllers: [MechanicController],
   providers: [
     {

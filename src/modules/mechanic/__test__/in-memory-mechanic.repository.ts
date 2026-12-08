@@ -15,8 +15,8 @@ import type {
  * Atomicity: no `await` between the eligibility check and the mutation — the
  * whole check runs in one microtask, so two Promise.all'd claims on the same
  * mechanic can never interleave; exactly one succeeds. The same guarantee the
- * Drizzle adapter gets from `FOR UPDATE SKIP LOCKED` (precedent:
- * InMemoryStockMovementRepository).
+ * Drizzle adapter gets from its conditional `UPDATE ... WHERE availability =
+ * 'AVAILABLE'` (precedent: InMemoryStockMovementRepository).
  */
 export class InMemoryMechanicRepository implements MechanicRepository {
   readonly mechanics = new Map<string, Mechanic>();

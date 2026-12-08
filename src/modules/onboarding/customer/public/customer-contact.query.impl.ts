@@ -1,11 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, isNull } from 'drizzle-orm';
-import { UserRole } from '../../../auth/roles/role.enum';
-import { users } from '../../../auth/infrastructure/persistence/schema';
+import { UserRole } from '../../../auth/public/roles';
 import {
-  DATABASE_CONNECTION,
-  type DrizzleDatabase,
-} from '../../../../shared/config/database';
+  USER_PROFILE_STORE,
+  type UserProfileStore,
+} from '../../../auth/public/user-profile-store';
 import { CustomerAttributesSchema } from '../domain/customer-attributes.schema';
 import type {
   CustomerContact,
@@ -13,59 +11,32 @@ import type {
 } from './customer-contact.query';
 
 /**
- * Reads the table directly instead of going through CustomerRepository: this
- * is a projection, not the aggregate. Rebuilding a `Customer` — with its
- * Document, Phone and Address value objects — only to read two fields off it
- * would fail on legacy rows the entity no longer accepts, for no gain.
+ * Reads the profile record directly instead of going through
+ * CustomerRepository: this is a projection, not the aggregate. Rebuilding a
+ * `Customer` — with its Document, Phone and Address value objects — only to
+ * read two fields off it would fail on legacy rows the entity no longer
+ * accepts, for no gain.
  */
 @Injectable()
 export class DrizzleCustomerContactQuery implements CustomerContactQuery {
   constructor(
-    @Inject(DATABASE_CONNECTION) private readonly db: DrizzleDatabase,
+    @Inject(USER_PROFILE_STORE) private readonly profiles: UserProfileStore,
   ) {}
 
   async findById(id: string): Promise<CustomerContact | null> {
-    const rows = await this.db
-      .select({
-        id: users.user_id,
-        name: users.name,
-        email: users.email,
-        attributes: users.attributes,
-      })
-      .from(users)
-      .where(
-        and(
-          eq(users.user_id, id),
-          eq(users.role_id, UserRole.CUSTOMER),
-          isNull(users.deleted_at),
-        ),
-      )
-      .limit(1);
+    const record = await this.profiles.findById(id, UserRole.CUSTOMER);
+    if (!record) return null;
 
-    const row = rows[0];
-    if (!row) return null;
-
-    const attributes = CustomerAttributesSchema.parse(row.attributes);
+    const attributes = CustomerAttributesSchema.parse(record.attributes);
     return {
-      id: row.id,
-      name: attributes.tradeName ?? attributes.corporateName ?? row.name ?? '',
-      email: row.email,
+      id: record.userId,
+      name: attributes.tradeName ?? attributes.corporateName ?? record.name,
+      email: record.email,
     };
   }
 
   async findIdByUserId(userId: string): Promise<string | null> {
-    const rows = await this.db
-      .select({ id: users.user_id })
-      .from(users)
-      .where(
-        and(
-          eq(users.user_id, userId),
-          eq(users.role_id, UserRole.CUSTOMER),
-          isNull(users.deleted_at),
-        ),
-      )
-      .limit(1);
-
-    return rows[0]?.id ?? null;
+    const record = await this.profiles.findById(userId, UserRole.CUSTOMER);
+    return record?.userId ?? null;
   }
 }

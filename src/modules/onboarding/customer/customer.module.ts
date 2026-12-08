@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { UserProfilesModule } from '../../auth/user-profiles.module';
 import { DatabaseModule } from '../../../shared/config/database/database.module';
 import { CreateCustomerUseCase } from './application/use-cases/create-customer.use-case';
 import { FindCustomerByIdUseCase } from './application/use-cases/find-customer-by-id.use-case';
@@ -12,7 +13,7 @@ import { CUSTOMER_CONTACT_QUERY } from './public/customer-contact.query';
 import { DrizzleCustomerContactQuery } from './public/customer-contact.query.impl';
 
 @Module({
-  imports: [DatabaseModule],
+  imports: [DatabaseModule, UserProfilesModule],
   controllers: [CustomerController],
   providers: [
     { provide: CUSTOMER_REPOSITORY, useClass: DrizzleCustomerRepository },
