@@ -4,11 +4,13 @@ description: >-
   steps need: writes k8s/components/aws-runtime/db.env and app.env, and returns
   the VM's public IP. Expects AWS credentials already configured in the job.
 
-# The remote state is the single source of truth: nothing is copied by hand
+# The remote states are the single source of truth: nothing is copied by hand
 # into GitHub variables, so a recreated RDS or EIP is picked up on the next run.
+# The database comes from its own stack (repository tech-challenge-infra-db),
+# read through .github/scripts/db-output.sh.
 # The RDS password is NOT an output of this action: job outputs are stored in
-# plain text, so whoever needs it reads it with `terraform output` in its own
-# step (db-migrate job in deploy.yml).
+# plain text, so whoever needs it reads it in its own step (db-migrate job in
+# deploy.yml).
 
 inputs:
   state-bucket:
@@ -17,6 +19,10 @@ inputs:
   aws-region:
     description: Region of the bucket (AWS_REGION).
     required: true
+  db-state-key:
+    description: Key of the database stack's state in the same bucket.
+    required: false
+    default: tech-challenge-soat/database.tfstate
   mail-from:
     description: >-
       Verified Brevo sender (MAIL_FROM environment variable). Kept out of the
@@ -59,6 +65,8 @@ runs:
       working-directory: infra
       env:
         MAIL_FROM: ${{ inputs.mail-from }}
+        TF_STATE_BUCKET: ${{ inputs.state-bucket }}
+        DB_STATE_KEY: ${{ inputs.db-state-key }}
       run: |
         if [ -z "$MAIL_FROM" ]; then
           echo "::error::Variable MAIL_FROM is not set in the production environment (infra/README.md, section 13)."
@@ -68,11 +76,16 @@ runs:
         ip=$(terraform output -raw k3s_public_ip)
         echo "k3s-public-ip=$ip" >> "$GITHUB_OUTPUT"
 
-        # Same content local_file.db_env writes on the operator's machine.
+        # Assigned first so a failed read stops the step (`set -e` does not
+        # see failures inside a command substitution within echo).
+        db_output=../.github/scripts/db-output.sh
+        db_host=$("$db_output" db_host)
+        db_port=$("$db_output" db_port)
+        db_name=$("$db_output" db_name)
         {
-          echo "DB_HOST=$(terraform output -raw db_host)"
-          echo "DB_PORT=$(terraform output -raw db_port)"
-          echo "DB_NAME=$(terraform output -raw db_name)"
+          echo "DB_HOST=$db_host"
+          echo "DB_PORT=$db_port"
+          echo "DB_NAME=$db_name"
         } > ../k8s/components/aws-runtime/db.env
         cat ../k8s/components/aws-runtime/db.env
 
