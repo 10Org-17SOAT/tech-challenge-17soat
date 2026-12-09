@@ -1,5 +1,5 @@
 # AWS: the API from the base, pointed at the RDS instance provisioned by
-# infra/database.tf through the aws-runtime component.
+# the tech-challenge-infra-db repository through the aws-runtime component.
 #
 #   kubectl apply -k k8s/overlays/aws
 #

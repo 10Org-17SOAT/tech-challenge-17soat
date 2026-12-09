@@ -8,9 +8,10 @@
 #   - the demo seed flag is dropped;
 #   - the Amazon RDS CA is mounted and trusted.
 #
-# db.env (DB_HOST, DB_PORT, DB_NAME) is written next to this file by
-# `terraform apply` (infra/database.tf) locally, and by the tf-outputs action
-# (.github/actions/tf-outputs) in the pipeline. Rendering fails without it, on
+# db.env (DB_HOST, DB_PORT, DB_NAME) is written next to this file from the
+# database state (tech-challenge-infra-db): by the tf-outputs action
+# (.github/actions/tf-outputs) in the pipeline, by hand from
+# .github/scripts/db-output.sh locally. Rendering fails without it, on
 # purpose: there is nothing to connect to before the database exists.
 #
 # app.env (APP_BASE_URL, MAIL_FROM) is written by the same action, from the

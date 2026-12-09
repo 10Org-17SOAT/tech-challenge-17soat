@@ -842,11 +842,12 @@ flowchart LR
 | `infra/network.tf` | VPC, subnet pública, internet gateway, route table | Rede onde a VM recebe IP público |
 | `infra/security.tf` | Security group do K3s | Abre 22 (SSH), 6443 (API do K3s, usada pela pipeline) e 30080 (NodePort da API) |
 | `infra/ec2.tf` | EC2 (Ubuntu 24.04 ARM64), Elastic IP, ENI, key pair | A VM que instala o K3s no primeiro boot (`user-data.sh`), com IP fixo |
-| `infra/database.tf` | RDS PostgreSQL, subnets privadas, DB subnet group, security group, parameter group, senha gerada | Banco gerenciado, privado, com backup automático, storage cifrado e TLS obrigatório (`rds.force_ssl=1`) |
+| [`tech-challenge-infra-db`](https://github.com/10Org-17SOAT/tech-challenge-infra-db) (outro repositório) | RDS PostgreSQL, subnets privadas, DB subnet group, security group, parameter group, senha gerada | Banco gerenciado, privado, com backup automático, storage cifrado e TLS obrigatório (`rds.force_ssl=1`) |
 | `infra/bootstrap/` | Bucket S3 (versionado e cifrado) e usuário IAM do CI | Criados uma vez, antes do resto: o state remoto e a credencial da pipeline |
 
-Os outputs (`api_url`, `db_host`, `kubeconfig_command`, `ssh_command`...) são
-lidos pela pipeline. Decisões, contratos e o porquê de cada escolha estão em
+Os outputs (`api_url`, `kubeconfig_command`, `ssh_command`...) são lidos pela
+pipeline, assim como os do banco (`db_host`, `db_password`...), lidos do state
+do `tech-challenge-infra-db`. O banco é aplicado depois da rede e da VM daqui. Decisões, contratos e o porquê de cada escolha estão em
 [`infra/README.md`](./infra/README.md).
 
 ### Provisionando
