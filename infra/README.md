@@ -11,7 +11,7 @@ configuração e a política de segredos que o resto da infraestrutura reutiliza
 | ID | Decisão | Consequência prática |
 |---|---|---|
 | D-01 | AWS como provedor de nuvem | Uma dependência de AWS em toda a stack. Não há caminho para outro provedor sem reescrever a fundação. |
-| D-02 | Banco de dados no **RDS**, fora do cluster (revisado na #120; antes: StatefulSet in-cluster) | `database.tf` só usa o provider `aws` e não depende de alcançar a API do K3s (C-01). O banco sobrevive à recriação da VM e tem backup automático (C-08). Privado, sem rota para a internet, porta 5432 aberta só para o nó K3s. O StatefulSet continua no overlay **local**. |
+| D-02 | Banco de dados no **RDS**, fora do cluster (revisado na #120; antes: StatefulSet in-cluster). **Movido para o repositório `tech-challenge-infra-db`**, com state próprio | O Terraform do banco só usa o provider `aws` e não depende de alcançar a API do K3s (C-01). O banco sobrevive à recriação da VM e tem backup automático (C-08). Privado, sem rota para a internet, porta 5432 aberta só para o nó K3s. O StatefulSet continua no overlay **local**. |
 | D-03 | Segredos em k8s Secret | Nenhuma variável `sensitive` no Terraform e nenhum segredo em arquivo versionado. O estado do Terraform guarda valores em **plaintext** mesmo quando o output é sensível. **Exceção (#120):** segredo *gerado* pelo Terraform (`random_password` da senha do RDS) é permitido, exposto só como output `sensitive`, e exige o backend S3 cifrado (seção 7) antes do primeiro `apply`. |
 | D-04 | `environment` é apenas tag; `project_name` é o prefixo de nome | Ambientes diferentes são stacks diferentes. Stack = prefixo próprio, não ambiente no nome do recurso. |
 | D-05 | Sem Secret Manager, sem Parameter Store | Segredo nasce e morre com o cluster (decisão D-03). |
@@ -58,7 +58,7 @@ configuração e a política de segredos que o resto da infraestrutura reutiliza
 |---|---|
 | Cluster K3s | `kubernetes.tf` |
 | Segredos da aplicação | `secrets.tf` |
-| Banco de dados (RDS, subnets privadas, SG, parameter group) | `database.tf` |
+| Banco de dados (RDS, subnets privadas, SG, parameter group) | Repositório `tech-challenge-infra-db` |
 
 ### Bootstrap — `bootstrap/` (root separado, #147)
 
@@ -83,7 +83,7 @@ outro propósito:
 ```
 versions.tf   providers.tf   locals.tf    variables.tf   outputs.tf
 network.tf    security.tf    iam.tf       ecr.tf         ec2.tf
-user-data.sh  kubernetes.tf  secrets.tf   database.tf    .gitignore
+user-data.sh  kubernetes.tf  secrets.tf   .gitignore
 README.md     .terraform.lock.hcl          backend.tf     backend.hcl
 terraform.tfvars
 bootstrap/
@@ -101,8 +101,7 @@ um provider que a fundação não usa, ela **acrescenta uma linha** ao bloco
 |---|---|---|
 | Rede e computação | `hashicorp/helm` | Instalar/consultar charts, se o caminho escolhido não for o script de instalação |
 | Rede e computação | `hashicorp/time` | Se algum recurso exigir espera explícita entre operações |
-| Banco de dados | `hashicorp/random` | **Em uso** (#120): senha mestre do RDS e sufixo estável do snapshot final. |
-| Banco de dados | `hashicorp/local` | **Em uso** (#120): grava `k8s/components/aws-runtime/db.env` (sem segredo). Só para quem roda localmente; no CI, a action `tf-outputs` regrava o arquivo a partir do state. |
+| Banco de dados | `hashicorp/random` | Saiu daqui com o banco: é usado no repositório `tech-challenge-infra-db`. |
 | Cluster e dados | `hashicorp/kubernetes` | **Condicionada à leitura de C-03**: só entra se os objetos do cluster forem gerenciados por Terraform. Se a opção escolhida for `kubectl`, o provider não é necessário. |
 
 Regras da exceção:
@@ -118,7 +117,7 @@ Regras da exceção:
 ## 5. O que não deve ser repetido
 
 Esta seção existe para impedir duplicação. Se um destes itens aparecer em
-`network.tf`, `ec2.tf`, `kubernetes.tf`, `secrets.tf` ou `database.tf`, é um erro.
+`network.tf`, `ec2.tf`, `kubernetes.tf` ou `secrets.tf`, é um erro.
 
 | Não repetir | Por quê |
 |---|---|
@@ -127,7 +126,7 @@ Esta seção existe para impedir duplicação. Se um destes itens aparecer em
 | `${var.project_name}-` em nome de recurso | Usar `${local.name_prefix}-<papel>` |
 | Tags `Project`, `Environment`, `ManagedBy` | Vêm de `default_tags` automaticamente |
 | Literal de região | Usar `var.aws_region` |
-| Literal de CIDR | Usar `var.vpc_cidr` / `var.public_subnet_cidr` / `var.private_subnet_cidrs` |
+| Literal de CIDR | Usar `var.vpc_cidr` / `var.public_subnet_cidr` |
 | Literal de namespace | Usar `var.k8s_namespace` |
 | `terraform_remote_state` | Root module único; todas as camadas compartilham o mesmo estado |
 | Módulo Terraform | Decisão D-07; não há reutilização a extrair |
@@ -144,9 +143,8 @@ A fundação **declara** os parâmetros de rede; a camada de rede **cria** os re
 | Item | Onde |
 |---|---|
 | `vpc_cidr`, `public_subnet_cidr`, `availability_zone` | `variables.tf` (parâmetro) |
-| `private_subnet_cidrs` | `database.tf` (parâmetro da camada de banco) |
 | VPC, subnet pública, IGW, rota padrão, NAT gateway, Security Groups | `network.tf`, `security.tf` |
-| Subnets privadas do banco, tabela de rotas e subnet group | `database.tf` |
+| Subnets privadas do banco, tabela de rotas e subnet group | Repositório `tech-challenge-infra-db` |
 
 Regras de contenção já validadas por `variables.tf`:
 
@@ -158,11 +156,11 @@ NAT gateway e Elastic IP, se existirem, são responsabilidade da camada de rede 
 **não** têm variável aqui — a fundação não as declara para não congelar uma
 decisão que ainda não foi tomada.
 
-As **subnets privadas do banco** são da camada de banco (`database.tf`, #120):
-duas, uma por AZ (exigência do subnet group do RDS), com tabela de rotas própria
-sem saída para a internet e CIDRs em `var.private_subnet_cidrs`, validados contra
-`vpc_cidr` e `public_subnet_cidr`. A camada de banco depende da de rede por
-exatamente dois nomes: `aws_vpc.main` e `aws_security_group.k3s`.
+As **subnets privadas do banco** são do repositório `tech-challenge-infra-db`.
+Ele procura a VPC e o security group do nó K3s pelos nomes
+`<project_name>-vpc` e `<project_name>-k3s-sg`: renomear um deles aqui quebra o
+banco. Os CIDRs das subnets privadas (`10.0.11.0/24` e `10.0.12.0/24` por
+padrão) não podem ser reusados por uma subnet desta stack.
 
 ---
 
@@ -216,7 +214,7 @@ Regras e o motivo de cada uma:
 |---|---|---|
 | Next.js | **NestJS** (`src/main.ts`, `nest-cli.json`) | Nenhum — Terraform é agnóstico. O provisionamento da aplicação segue o NestJS. |
 | API em porta `6443` | `k8s/base/api/service.yaml` é **NodePort 30080** | Ver C-01 na seção 9. |
-| Banco gerenciado (RDS) | AWS: RDS em `database.tf`; local: `k8s/overlays/local/postgres/statefulset.yaml` | D-02 revisado: RDS na AWS, StatefulSet só no overlay local. |
+| Banco gerenciado (RDS) | AWS: RDS no repositório `tech-challenge-infra-db`; local: `k8s/overlays/local/postgres/statefulset.yaml` | D-02 revisado: RDS na AWS, StatefulSet só no overlay local. |
 | `APP_BASE_URL` derivado do host | `k8s/base/config/configmap.yaml` fixa `http://localhost:30080` | Na AWS, `app.env` (gerado pelo `tf-outputs` a partir do output `api_url`) sobrescreve no ConfigMap. |
 | `MONGO_URI` | **Inexistente.** `docs/adr/0004` escolheu PostgreSQL + Drizzle | Nenhuma variável `mongo_*`. |
 | Build x86_64 | `ami_name_filter` padrão é ARM64 (`gp3`) | D-10: build precisa ser ARM64 para não emular. Ver C-05. |
@@ -385,9 +383,14 @@ Todas retornaram exit ≠ 0 com a mensagem esperada:
 
 ## 13. Banco de dados (RDS)
 
-Provisionado por `database.tf` (#120). Pré-requisitos do primeiro `apply`: a
-camada de rede (#119) aplicada e o **backend S3 cifrado** ativo — a senha mestre
-é gerada pelo Terraform e fica no estado (exceção em D-03).
+Provisionado pelo repositório **`tech-challenge-infra-db`**, com state próprio
+no mesmo bucket (chave `tech-challenge-soat/database.tfstate`). Ordem: esta
+stack (rede e VM) → `tech-challenge-infra-db` → deploy da aplicação. A senha
+mestre é gerada pelo Terraform e fica no state do banco (exceção em D-03).
+
+Esta stack lê os outputs do banco (`db_host`, `db_port`, `db_name`,
+`db_username`, `db_password`) direto do state no S3, com
+`.github/scripts/db-output.sh`; não precisa do código do outro repositório.
 
 ### Deploy pela pipeline (#129)
 
@@ -402,12 +405,12 @@ cd.yml (imagem) ──► infra ──► db-migrate ──► deploy
 | Job | O que faz |
 |---|---|
 | `infra` | `terraform plan -var-file=production.tfvars` → **guarda** → `apply`. O resumo do plano vai para o job summary. A guarda (`.github/scripts/terraform-plan-guard.sh`) **falha se o plano tiver qualquer `delete` ou `replace`**: destruir ou recriar (RDS, VM, EIP) é sempre manual (seção 11). |
-| `db-migrate` | Lê o state (action `tf-outputs`: `db.env` e IP da VM), busca o kubeconfig por SSH (action `kubeconfig`, com retry de ~10 min enquanto o K3s sobe), aplica o ConfigMap `rds-ca` e o Secret `app-secrets`, roda o Job `db-migrate` (`k8s/overlays/aws-migrate`) com a imagem do commit e espera ele completar. Se falhar, mostra os logs e o deploy para, com a versão anterior no ar. |
+| `db-migrate` | Lê os states (action `tf-outputs`: `db.env` do state do banco e IP da VM), busca o kubeconfig por SSH (action `kubeconfig`, com retry de ~10 min enquanto o K3s sobe), aplica o ConfigMap `rds-ca` e o Secret `app-secrets`, roda o Job `db-migrate` (`k8s/overlays/aws-migrate`) com a imagem do commit e espera ele completar. Se falhar, mostra os logs e o deploy para, com a versão anterior no ar. |
 | `deploy` | Rollout da API (`k8s/overlays/aws`) com a imagem do commit e espera o `rollout status`. |
 
 O state remoto é a única fonte dos endereços: nada é copiado à mão para
 variáveis do GitHub. O Secret `app-secrets` é reaplicado em todo deploy, com
-`DB_USER`/`DB_PASSWORD` lidos do state dentro do próprio step (nunca como
+`DB_USER`/`DB_PASSWORD` lidos do state do banco dentro do próprio step (nunca como
 output de job). Migrations precisam ser compatíveis com a versão anterior do
 código ([ADR-0006](../docs/adr/0006-migrations-compativeis-com-a-versao-anterior.md)).
 
@@ -433,9 +436,18 @@ Exceção consciente (seção 11), por exemplo para depurar sem a pipeline. Use 
 mesmo `production.tfvars` e as mesmas etapas, na mesma ordem:
 
 ```bash
-# 1. Provisionar. Grava k8s/components/aws-runtime/db.env (DB_HOST, DB_PORT, DB_NAME).
+# 1. Provisionar a rede e a VM; depois o banco, no repositório tech-challenge-infra-db.
 terraform -chdir=infra init -backend-config=backend.hcl
 terraform -chdir=infra apply -var-file=production.tfvars
+# (em tech-challenge-infra-db) terraform init -backend-config=backend.hcl && terraform apply -var-file=production.tfvars
+
+# db.env com os dados do banco (não versionado). TF_STATE_BUCKET = bucket do state.
+export TF_STATE_BUCKET=<bucket>
+printf 'DB_HOST=%s\nDB_PORT=%s\nDB_NAME=%s\n' \
+  "$(.github/scripts/db-output.sh db_host)" \
+  "$(.github/scripts/db-output.sh db_port)" \
+  "$(.github/scripts/db-output.sh db_name)" \
+  > k8s/components/aws-runtime/db.env
 
 # 2. Kubeconfig (a VM instala o K3s no primeiro boot; pode levar alguns minutos).
 eval "$(terraform -chdir=infra output -raw kubeconfig_command)"
@@ -450,8 +462,8 @@ kubectl create configmap rds-ca --from-file=global-bundle.pem \
 # 4. Secret com as credenciais reais. Nunca em arquivo versionado. Use o mesmo
 #    JWT_SECRET do environment, ou os tokens emitidos pela pipeline deixam de valer.
 kubectl create secret generic app-secrets \
-  --from-literal=DB_USER="$(terraform -chdir=infra output -raw db_username)" \
-  --from-literal=DB_PASSWORD="$(terraform -chdir=infra output -raw db_password)" \
+  --from-literal=DB_USER="$(.github/scripts/db-output.sh db_username)" \
+  --from-literal=DB_PASSWORD="$(.github/scripts/db-output.sh db_password)" \
   --from-literal=JWT_SECRET='<mesmo valor do secret JWT_SECRET>' \
   --from-literal=BOOTSTRAP_ADMIN_EMAIL='<email do admin>' \
   --from-literal=BOOTSTRAP_ADMIN_PASSWORD='<senha do admin, 12+ caracteres>' \
@@ -479,9 +491,10 @@ primeiro admin vem de `BOOTSTRAP_ADMIN_*`.
 
 ### Destruir
 
-`db_deletion_protection` é `true` por padrão. Para um `terraform destroy`:
-defina `db_deletion_protection = false` no `production.tfvars`, rode `apply` e só
-então `destroy`. Um snapshot final (`<prefixo>-db-final-<sufixo>`) é mantido.
+Na ordem inversa: primeiro o banco, no `tech-challenge-infra-db` (lá,
+`db_deletion_protection = false`, `apply` e só então `destroy`; um snapshot final
+é mantido), depois esta stack. Ao contrário, o `destroy` daqui falha: a VPC e o
+security group do K3s ainda estão em uso pelo banco.
 
 ### Pendências fora da camada de banco
 

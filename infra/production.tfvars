@@ -8,7 +8,6 @@
 #   terraform -chdir=infra plan -var-file=production.tfvars
 #
 # Resolves C-04 (region and account guard) and C-09 (K3s version pinned).
-# The RDS password is not here: Terraform generates it (D-03 exception).
 # ---------------------------------------------------------------------------
 
 # --- AWS integration -----------------------------------------------------
@@ -37,11 +36,6 @@ instance_type = "t4g.small"
 # VM (user_data_replace_on_change), which the pipeline refuses to do: apply it
 # by hand.
 k3s_version = "v1.36.5+k3s1"
-
-# --- Database (RDS) ------------------------------------------------------
-
-# The free plan rejects CreateDBInstance with a longer backup retention.
-db_backup_retention_days = 1
 
 # --- VM access -----------------------------------------------------------
 

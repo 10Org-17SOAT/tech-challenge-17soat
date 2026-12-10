@@ -177,12 +177,13 @@ jobs:
             --from-file=global-bundle.pem="$RUNNER_TEMP/global-bundle.pem" \
             --dry-run=client -o yaml | kubectl apply -f -
 
-      # The database credentials come from the state in this very step and are
-      # never a job output (those are stored in plain text). JWT_SECRET is a
-      # fixed environment secret: regenerating it would log everybody out.
+      # The database credentials come from the database stack's state
+      # (tech-challenge-infra-db) in this very step and are never a job output
+      # (those are stored in plain text). JWT_SECRET is a fixed environment
+      # secret: regenerating it would log everybody out.
       - name: Apply application Secret
-        working-directory: infra
         env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
           BOOTSTRAP_ADMIN_EMAIL: ${{ secrets.BOOTSTRAP_ADMIN_EMAIL }}
           BOOTSTRAP_ADMIN_PASSWORD: ${{ secrets.BOOTSTRAP_ADMIN_PASSWORD }}
@@ -195,8 +196,8 @@ jobs:
             fi
           done
 
-          db_user=$(terraform output -raw db_username)
-          db_password=$(terraform output -raw db_password)
+          db_user=$(.github/scripts/db-output.sh db_username)
+          db_password=$(.github/scripts/db-output.sh db_password)
           echo "::add-mask::$db_password"
 
           kubectl create secret generic app-secrets \

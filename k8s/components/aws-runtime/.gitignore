@@ -1,6 +1,6 @@
-# Written by `terraform apply` (infra/database.tf) and by the tf-outputs action
-# in the pipeline. Never committed: it is derived from the provisioned RDS
-# instance, not configuration.
+# Written by the tf-outputs action in the pipeline, or by hand from
+# .github/scripts/db-output.sh (infra/README.md, section 13). Never committed:
+# it is derived from the provisioned RDS instance, not configuration.
 db.env
 # Written by the tf-outputs action (APP_BASE_URL, MAIL_FROM). MAIL_FROM is a
 # personal address and the repository is public.
