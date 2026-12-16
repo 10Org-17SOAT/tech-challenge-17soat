@@ -1,5 +1,5 @@
 # Written by the tf-outputs action in the pipeline, or by hand from
-# .github/scripts/db-output.sh (infra/README.md, section 13). Never committed:
+# .github/scripts/db-output.sh (docs/deploy-aws.md). Never committed:
 # it is derived from the provisioned RDS instance, not configuration.
 db.env
 # Written by the tf-outputs action (APP_BASE_URL, MAIL_FROM). MAIL_FROM is a

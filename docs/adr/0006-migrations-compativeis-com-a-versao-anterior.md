@@ -8,8 +8,10 @@
 A pipeline de deploy (`.github/workflows/deploy.yml`, #129) aplica o schema antes de trocar a versão da API:
 
 ```
-infra (terraform apply) ──► db-migrate (Job de migration) ──► deploy (rollout da API)
+db-migrate (Job de migration) ──► deploy (rollout da API)
 ```
+
+(Quando este ADR foi escrito, um job `infra` com o `terraform apply` vinha antes do `db-migrate`. O Terraform foi para os repositórios `tech-challenge-infra-k8s` e `tech-challenge-infra-db`, com pipelines próprias; a janela descrita abaixo não muda.)
 
 Entre o fim do `db-migrate` e o fim do rollout existe uma janela em que **os pods da versão anterior continuam atendendo, já com o schema novo**. O rolling update só remove um pod antigo depois que o novo fica pronto, e um rollout que falha deixa os pods antigos no ar indefinidamente. O mesmo vale para um rollback: a imagem anterior volta a rodar sobre o schema mais novo, porque migrations não são revertidas.
 
