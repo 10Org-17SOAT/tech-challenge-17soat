@@ -51,8 +51,8 @@ a mesma aplicação em quatro frentes:
 - **Infraestrutura escalável**: a API roda em Kubernetes (K3s numa EC2) com
   Horizontal Pod Autoscaler, e o banco é um RDS gerenciado, fora do cluster
 - **Provisionamento e deploy automatizados**: Terraform cria a rede, a VM, o
-  cluster e o banco; a pipeline aplica a infraestrutura, migra o banco e
-  implanta a API a cada merge na `main`
+  cluster e o banco, cada parte no seu repositório e com a sua pipeline; a
+  pipeline daqui migra o banco e implanta a API a cada merge na `main`
 - **Qualidade de código**: monolito modular com Clean Architecture, testes
   unitários e end-to-end no CI e análise contínua no SonarCloud
 - **Novos fluxos de negócio**: abertura de OS com serviços e peças, consulta de
@@ -72,8 +72,8 @@ a mesma aplicação em quatro frentes:
 | Atualização de status por e-mail | [Notificações por e-mail](#notificacoes): um e-mail via Brevo a cada transição |
 | Docker | [`Dockerfile`](./Dockerfile) multi-stage e [`docker-compose.yml`](./docker-compose.yml) (API + PostgreSQL) |
 | Kubernetes | [`k8s/`](./k8s/): Deployment, Service, ConfigMap, Secret e HPA (CPU e memória), com overlays `local` e `aws` |
-| Terraform | [`infra/`](./infra/): rede, EC2 com K3s e RDS; [`infra/bootstrap/`](./infra/bootstrap/): bucket do state e usuário do CI |
-| CI/CD | [`.github/workflows/`](./.github/workflows/): build, testes, imagem, Terraform, migração do banco e aplicação dos manifests ([CI/CD](#cicd)) |
+| Terraform | Repositórios próprios: [`tech-challenge-infra-k8s`](https://github.com/10Org-17SOAT/tech-challenge-infra-k8s) (rede, EC2 com K3s, bucket do state e usuário do CI) e [`tech-challenge-infra-db`](https://github.com/10Org-17SOAT/tech-challenge-infra-db) (RDS) |
+| CI/CD | [`.github/workflows/`](./.github/workflows/): build, testes, imagem, migração do banco e aplicação dos manifests ([CI/CD](#cicd)); o Terraform tem pipeline própria em cada repositório de infraestrutura |
 
 ### Status da OS
 
@@ -232,7 +232,7 @@ Publicados via `@nestjs/event-emitter` sobre a porta `DomainEventPublisher`:
 
 - **Docker / Docker Compose**: imagem da API e ambiente local (API + PostgreSQL)
 - **Kubernetes + Kustomize**: manifests em `k8s/`, com overlay local (kind) e AWS (K3s) — ver [Kubernetes local](#kubernetes-local)
-- **Terraform**: VPC, EC2 com K3s e RDS PostgreSQL na AWS — ver [Infraestrutura na AWS](#aws)
+- **Terraform** (nos repositórios `tech-challenge-infra-k8s` e `tech-challenge-infra-db`): VPC, EC2 com K3s e RDS PostgreSQL na AWS — ver [Infraestrutura na AWS](#aws)
 - **GitHub Actions + Docker Hub**: CI, imagem multi-arquitetura e deploy — ver [CI/CD](#cicd)
 - **Jest + Supertest**: testes unitários e end-to-end
 - **ESLint + Prettier**: padronização de código
@@ -660,7 +660,7 @@ curl http://localhost:3000/service-orders \
 Os manifests em [`k8s/`](./k8s/) sobem a API num cluster Kubernetes com
 Kustomize: uma **base** comum (`k8s/base`) e um **overlay** por ambiente. O
 overlay `local` valida os manifests na sua máquina; o `aws` é o que a pipeline
-implanta (ver [`infra/README.md`](./infra/README.md), seção 13).
+implanta (ver [`docs/deploy-aws.md`](./docs/deploy-aws.md)).
 
 ### Cluster: kind
 
@@ -812,8 +812,9 @@ aplicação e manter o cluster: `kubectl delete -k k8s/overlays/local` e
 <details>
 <summary>Expandir para mais detalhes</summary>
 
-Toda a infraestrutura é criada pelo Terraform em [`infra/`](./infra/), na
-região `us-east-2`. O diagrama de deploy está no
+A infraestrutura é criada pelo Terraform em dois repositórios próprios, na
+região `us-east-2`: [`tech-challenge-infra-k8s`](https://github.com/10Org-17SOAT/tech-challenge-infra-k8s) (rede e VM com K3s) e [`tech-challenge-infra-db`](https://github.com/10Org-17SOAT/tech-challenge-infra-db)
+(banco). Este repositório só implanta a aplicação no cluster. O diagrama de deploy está no
 [Eraser](https://app.eraser.io/workspace/NC87Fa0539cSoTsxYuXC?origin=share); a
 visão resumida:
 
@@ -837,32 +838,27 @@ flowchart LR
 
 ### Recursos criados
 
-| Arquivo | Recursos | Para quê |
+| Onde | Recursos | Para quê |
 |---|---|---|
-| `infra/network.tf` | VPC, subnet pública, internet gateway, route table | Rede onde a VM recebe IP público |
-| `infra/security.tf` | Security group do K3s | Abre 22 (SSH), 6443 (API do K3s, usada pela pipeline) e 30080 (NodePort da API) |
-| `infra/ec2.tf` | EC2 (Ubuntu 24.04 ARM64), Elastic IP, ENI, key pair | A VM que instala o K3s no primeiro boot (`user-data.sh`), com IP fixo |
-| [`tech-challenge-infra-db`](https://github.com/10Org-17SOAT/tech-challenge-infra-db) (outro repositório) | RDS PostgreSQL, subnets privadas, DB subnet group, security group, parameter group, senha gerada | Banco gerenciado, privado, com backup automático, storage cifrado e TLS obrigatório (`rds.force_ssl=1`) |
-| `infra/bootstrap/` | Bucket S3 (versionado e cifrado) e usuário IAM do CI | Criados uma vez, antes do resto: o state remoto e a credencial da pipeline |
+| [`tech-challenge-infra-k8s`](https://github.com/10Org-17SOAT/tech-challenge-infra-k8s) `network.tf` | VPC, subnet pública, internet gateway, route table | Rede onde a VM recebe IP público |
+| [`tech-challenge-infra-k8s`](https://github.com/10Org-17SOAT/tech-challenge-infra-k8s) `security.tf` | Security group do K3s | Abre 22 (SSH), 6443 (API do K3s, usada pela pipeline) e 30080 (NodePort da API) |
+| [`tech-challenge-infra-k8s`](https://github.com/10Org-17SOAT/tech-challenge-infra-k8s) `ec2.tf` | EC2 (Ubuntu 24.04 ARM64), Elastic IP, ENI, key pair | A VM que instala o K3s no primeiro boot (`user-data.sh`), com IP fixo |
+| [`tech-challenge-infra-k8s`](https://github.com/10Org-17SOAT/tech-challenge-infra-k8s) `bootstrap/` | Bucket S3 (versionado e cifrado) e usuário IAM do CI | Criados uma vez, antes do resto: o state remoto e a credencial das pipelines |
+| [`tech-challenge-infra-db`](https://github.com/10Org-17SOAT/tech-challenge-infra-db) | RDS PostgreSQL, subnets privadas, DB subnet group, security group, parameter group, senha gerada | Banco gerenciado, privado, com backup automático, storage cifrado e TLS obrigatório (`rds.force_ssl=1`) |
 
-Os outputs (`api_url`, `kubeconfig_command`, `ssh_command`...) são lidos pela
-pipeline, assim como os do banco (`db_host`, `db_password`...), lidos do state
-do `tech-challenge-infra-db`. O banco é aplicado depois da rede e da VM daqui. Decisões, contratos e o porquê de cada escolha estão em
-[`infra/README.md`](./infra/README.md).
+A pipeline daqui lê os outputs do cluster (`k3s_public_ip`, `api_url`) e os do
+banco (`db_host`, `db_password`...) direto dos states no S3, sem rodar
+Terraform. A ordem é: rede e VM, depois o banco, depois a aplicação. Decisões,
+contratos e o porquê de cada escolha estão no `docs/terraform.md` do
+`tech-challenge-infra-k8s`; o deploy da aplicação, em
+[`docs/deploy-aws.md`](./docs/deploy-aws.md).
 
 ### Provisionando
 
-**Uma vez, por um admin da conta** — bucket do state e usuário do CI
-([`infra/README.md`, seção 14](./infra/README.md#14-bootstrap-backend-s3-e-usuário-iam-do-ci)):
+**Uma vez, por um admin da conta**: bucket do state e usuário do CI, pelo
+`bootstrap/` do [`tech-challenge-infra-k8s`](https://github.com/10Org-17SOAT/tech-challenge-infra-k8s) (seção 14 do `docs/terraform.md` de lá).
 
-```bash
-cd infra/bootstrap
-cp terraform.tfvars.example terraform.tfvars    # preencha account_id
-terraform init && terraform apply
-terraform output                                # valores para o GitHub e o backend.hcl
-```
-
-**No GitHub**, environment `production` (restrito à `main`):
+**No GitHub**, environment `production` (restrito à `main`) deste repositório:
 
 | Tipo | Nome |
 |---|---|
@@ -872,16 +868,10 @@ terraform output                                # valores para o GitHub e o back
 E, no repositório, as variables `DOCKERHUB_IMAGE` e `DOCKERHUB_USERNAME` e o
 secret `DOCKERHUB_TOKEN`.
 
-**Depois disso, um merge na `main` provisiona e implanta tudo** (ver
+**Depois disso**, um merge na `main` de cada repositório de infraestrutura
+aplica a sua parte, e um merge na `main` daqui implanta a aplicação (ver
 [CI/CD](#cicd)). Para subir o ambiente à mão, sem a pipeline, os mesmos passos
-estão em [`infra/README.md`, seção 13](./infra/README.md#13-banco-de-dados-rds):
-
-```bash
-terraform -chdir=infra init -backend-config=backend.hcl
-terraform -chdir=infra apply -var-file=production.tfvars
-eval "$(terraform -chdir=infra output -raw kubeconfig_command)"
-# ... rds-ca, app-secrets, app.env, Job de migração e kubectl apply (seção 13)
-```
+estão em [`docs/deploy-aws.md`](./docs/deploy-aws.md#subir-o-ambiente-à-mão).
 
 ### Deploy em Kubernetes
 
@@ -912,14 +902,14 @@ flowchart LR
     PUSH["push / PR<br/>develop ou main"] --> CI
     subgraph CI["ci.yml · CI - Quality Gate"]
         B["Lint, build & types"]
-        I["Infra checks<br/>terraform fmt + validate<br/>plan guard · render dos overlays"]
+        I["Kubernetes manifests<br/>render dos overlays"]
         T["Unit + E2E + Sonar"]
     end
     CI -->|"workflow_run"| CD["cd.yml · CD - Docker Image<br/>build & push no Docker Hub<br/>tag = SHA do commit"]
     CD -->|"só na main"| DEP
     subgraph DEP["deploy.yml · CD - Deploy K8s"]
         direction LR
-        TF["Terraform apply<br/>guard: nada de delete/replace"] --> MIG["Database migration<br/>rds-ca + app-secrets<br/>Job db-migrate"] --> APP["Apply manifests<br/>kubectl apply + rollout"]
+        MIG["Database migration<br/>rds-ca + app-secrets<br/>Job db-migrate"] --> APP["Apply manifests<br/>kubectl apply + rollout"]
     end
 ```
 
@@ -928,19 +918,19 @@ flowchart LR
 | Lint e build da aplicação | `ci.yml` → *Lint, build & types* (ESLint + Prettier, `tsc` e `nest build`) |
 | Testes automatizados | `ci.yml` → *Unit + E2E + Sonar* (Jest com PostgreSQL de serviço, cobertura no SonarCloud) |
 | Build da imagem Docker | `cd.yml` → *Build & push image* (multi-arquitetura; a EC2 é ARM64) |
-| Deploy da infraestrutura e do cluster | `deploy.yml` → *Terraform apply* |
-| Deploy do banco de dados | `deploy.yml` → *Terraform apply* (RDS) e *Database migration* (Job com as migrações da imagem nova) |
+| Deploy da infraestrutura e do cluster | `deploy.yml` do [`tech-challenge-infra-k8s`](https://github.com/10Org-17SOAT/tech-challenge-infra-k8s) (plan → guard → apply) |
+| Deploy do banco de dados | `deploy.yml` do [`tech-challenge-infra-db`](https://github.com/10Org-17SOAT/tech-challenge-infra-db) (RDS) e, aqui, `deploy.yml` → *Database migration* (Job com as migrações da imagem nova) |
 | Aplicação dos manifestos YAML | `deploy.yml` → *Apply manifests* (`kubectl apply` do overlay `aws` e `rollout status`) |
 
 Detalhes que valem saber:
 
-- **Cada job barra o seguinte**: se o Terraform falhar, nada é migrado; se a
-  migração falhar, a API em produção continua na versão anterior
-- **Plan guard**: o `terraform apply` só roda se o plano não destruir nem
-  recriar nada (`.github/scripts/terraform-plan-guard.sh`), o que protege o RDS
-  e a EC2 de um `replace` acidental
+- **A migração barra o rollout**: se ela falhar, a API em produção continua na
+  versão anterior
+- **Terraform fora daqui**: a infraestrutura é aplicada pelas pipelines dos
+  repositórios de infraestrutura, cada uma com o plan guard (nada de `delete`
+  ou `replace` automático). Este deploy só lê os outputs dos states
 - **Segredos**: nenhuma credencial em arquivo versionado. A senha do RDS sai do
-  state do Terraform dentro do próprio step; o resto vem dos secrets do
+  state do banco dentro do próprio step; o resto vem dos secrets do
   environment `production`
 - **`develop` também gera imagem**, mas só a `main` implanta. O `deploy.yml`
   também pode ser disparado à mão (Actions → *CD - Deploy K8s*) para
@@ -1060,14 +1050,13 @@ tech-challenge-17soat/
 │   ├── overlays/local/                        # kind: PostgreSQL in-cluster, Secret de demo
 │   ├── overlays/aws/                          # API na AWS (imagem do Docker Hub)
 │   └── overlays/aws-migrate/                  # Job de migração do banco
-├── infra/                                     # Terraform: VPC, EC2 + K3s, RDS
-│   └── bootstrap/                             # Bucket do state e usuário IAM do CI
 ├── .github/
 │   ├── workflows/                             # ci.yml, cd.yml, deploy.yml
 │   ├── actions/                               # tf-outputs e kubeconfig
-│   └── scripts/                               # Render dos overlays e plan guard
+│   └── scripts/                               # Render dos overlays e leitura dos states
 ├── docs/
 │   ├── adr/                                   # Architecture Decision Records
+│   ├── deploy-aws.md                          # Deploy da aplicação na AWS
 │   └── security/                               # Relatório SonarCloud
 ├── Dockerfile                                 # Imagem da API (multi-stage)
 ├── docker-compose.yml                         # API + PostgreSQL local

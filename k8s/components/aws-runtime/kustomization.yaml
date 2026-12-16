@@ -20,7 +20,7 @@
 #
 # There is no Secret here: `app-secrets` is created with kubectl from the
 # Terraform outputs and the environment secrets, so real credentials never sit
-# in a file kustomize can overwrite (infra/README.md, section 13).
+# in a file kustomize can overwrite (docs/deploy-aws.md).
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 
