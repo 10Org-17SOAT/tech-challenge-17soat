@@ -4,6 +4,11 @@ Infraestrutura do projeto em AWS, gerenciada com Terraform. Este diretório é a
 **fundação** da stack: define as convenções, os limites de versão, o contrato de
 configuração e a política de segredos que o resto da infraestrutura reutiliza.
 
+> ⚠️ Esta é a infraestrutura da **Fase 2** (K3s numa EC2 e RDS). Na Fase 3 o
+> cluster passa para o [`tech-challenge-infra-k8s`](https://github.com/10Org-17SOAT/tech-challenge-infra-k8s)
+> (EKS) e o banco para o [`tech-challenge-infra-db`](https://github.com/10Org-17SOAT/tech-challenge-infra-db).
+> Veja [Repositórios do projeto](../README.md#repositorios).
+
 ---
 
 ## 1. Decisões de arquitetura
