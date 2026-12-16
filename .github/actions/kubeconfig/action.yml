@@ -4,9 +4,10 @@ description: >-
   KUBECONFIG at it for the rest of the job. Retries for ~10 minutes while K3s
   is still installing on a fresh VM.
 
-# Same command as the kubeconfig_command output of infra/, so the pipeline and
-# an operator get the same file. The kubeconfig is an admin credential: it is
-# written to RUNNER_TEMP (thrown away with the runner) and is never an output.
+# Same command as the kubeconfig_command output of the cluster stack
+# (tech-challenge-infra-k8s), so the pipeline and an operator get the same
+# file. The kubeconfig is an admin credential: it is written to RUNNER_TEMP
+# (thrown away with the runner) and is never an output.
 
 inputs:
   host:
