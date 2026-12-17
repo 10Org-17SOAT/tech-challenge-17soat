@@ -15,5 +15,6 @@ export const USER_ROLE_LABELS: Record<UserRole, string> = {
 };
 
 export function getRoleLabel(roleId: number): string {
-  return USER_ROLE_LABELS[roleId] ?? 'unknown';
+  const labels: Partial<Record<number, string>> = USER_ROLE_LABELS;
+  return labels[roleId] ?? 'unknown';
 }

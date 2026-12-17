@@ -9,9 +9,7 @@ import type { AnamnesisExistencePort } from '../../domain/ports/anamnesis-existe
 // anamnesis existence directly from the anamneses table (soft-deleted rows do
 // not count) without depending on the anamnesis module internals.
 @Injectable()
-export class DrizzleAnamnesisExistenceAdapter
-  implements AnamnesisExistencePort
-{
+export class DrizzleAnamnesisExistenceAdapter implements AnamnesisExistencePort {
   constructor(
     @Inject(DATABASE_CONNECTION) private readonly db: DrizzleDatabase,
   ) {}

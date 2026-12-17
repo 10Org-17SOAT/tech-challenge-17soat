@@ -6,31 +6,35 @@ import { GetUserUseCase } from './get-user.usecase';
 class InMemoryUserRepository implements UserRepository {
   private readonly users = new Map<string, User>();
 
-  async findById(id: string): Promise<User | null> {
-    return this.users.get(id) ?? null;
+  findById(id: string): Promise<User | null> {
+    return Promise.resolve(this.users.get(id) ?? null);
   }
 
-  async findByEmail(email: string): Promise<User | null> {
-    return Array.from(this.users.values()).find(
-      (user) => user.email === email.toLowerCase(),
-    ) ?? null;
+  findByEmail(email: string): Promise<User | null> {
+    return Promise.resolve(
+      Array.from(this.users.values()).find(
+        (user) => user.email === email.toLowerCase(),
+      ) ?? null,
+    );
   }
 
-  async findMany({ page, limit }: { page: number; limit: number }) {
+  findMany({ page, limit }: { page: number; limit: number }) {
     const items = Array.from(this.users.values()).slice(
       (page - 1) * limit,
       page * limit,
     );
 
-    return { items, total: this.users.size };
+    return Promise.resolve({ items, total: this.users.size });
   }
 
-  async save(user: User): Promise<void> {
+  save(user: User): Promise<void> {
     this.users.set(user.user_id, user);
+    return Promise.resolve();
   }
 
-  async delete(id: string): Promise<void> {
+  delete(id: string): Promise<void> {
     this.users.delete(id);
+    return Promise.resolve();
   }
 }
 

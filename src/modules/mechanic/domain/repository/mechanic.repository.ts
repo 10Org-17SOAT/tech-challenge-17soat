@@ -33,9 +33,7 @@ export interface PaginatedResult<T> {
  * made the use case map both to 409 (false 409 on the find-then-update race).
  */
 export type DeactivateResult =
-  | { status: 'deactivated' }
-  | { status: 'not-found' }
-  | { status: 'allocated' };
+  { status: 'deactivated' } | { status: 'not-found' } | { status: 'allocated' };
 
 /**
  * Mechanic persistence contract.

@@ -9,7 +9,6 @@ import {
   type PhoneProps,
 } from '../../domain/value-objects/phone.value-object';
 import { Address } from '../../domain/value-objects/address.value-object';
-import type { AddressProps } from '../../domain/value-objects/address.value-object';
 
 /**
  * What a customer writes through auth's profile store. The account id and
@@ -75,7 +74,7 @@ export class CustomerMapper {
       tradeName: attributes.tradeName ?? null,
       email: new Email(row.email),
       phone: new Phone(row.phone as PhoneProps),
-      address: new Address(attributes.address as AddressProps),
+      address: new Address(attributes.address),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       deletedAt: row.deletedAt,

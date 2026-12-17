@@ -17,7 +17,9 @@ describe('DeleteServiceOrderUseCase', () => {
 
   beforeEach(() => {
     repository = new InMemoryServiceOrderRepository();
-    anamnesisCascade = { softDeleteByServiceOrderId: jest.fn().mockResolvedValue(undefined) };
+    anamnesisCascade = {
+      softDeleteByServiceOrderId: jest.fn().mockResolvedValue(undefined),
+    };
     useCase = new DeleteServiceOrderUseCase(repository, anamnesisCascade);
   });
 

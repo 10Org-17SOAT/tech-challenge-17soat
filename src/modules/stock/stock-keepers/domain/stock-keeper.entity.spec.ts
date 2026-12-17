@@ -88,7 +88,6 @@ describe('StockKeeper', () => {
     ).toThrow(InvalidStockKeeperError);
   });
 
-
   it('soft deletes by stamping deletedAt', () => {
     const stockKeeper = StockKeeper.create({
       userId: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11',

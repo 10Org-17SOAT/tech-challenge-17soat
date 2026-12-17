@@ -17,7 +17,9 @@ describe('StartDiagnosisUseCase', () => {
 
   beforeEach(() => {
     orders = new InMemoryServiceOrderRepository();
-    anamnesisExistence = { existsByServiceOrderId: jest.fn().mockResolvedValue(true) };
+    anamnesisExistence = {
+      existsByServiceOrderId: jest.fn().mockResolvedValue(true),
+    };
     useCase = new StartDiagnosisUseCase(orders, anamnesisExistence);
   });
 
