@@ -1,24 +1,31 @@
 name: Terraform outputs
 description: >-
-  Initializes infra/ against the remote state and exposes what the cluster
-  steps need: writes k8s/components/aws-runtime/db.env and app.env, and returns
-  the VM's public IP. Expects AWS credentials already configured in the job.
+  Reads the remote states of the infrastructure stacks and exposes what the
+  cluster steps need: writes k8s/components/aws-runtime/db.env and app.env,
+  and returns the VM's public IP. Expects AWS credentials already configured
+  in the job.
 
 # The remote states are the single source of truth: nothing is copied by hand
 # into GitHub variables, so a recreated RDS or EIP is picked up on the next run.
-# The database comes from its own stack (repository tech-challenge-infra-db),
-# read through .github/scripts/db-output.sh.
+# Each stack lives in its own repository and is read straight from S3, without
+# Terraform: the cluster (tech-challenge-infra-k8s) through
+# .github/scripts/cluster-output.sh and the database (tech-challenge-infra-db)
+# through .github/scripts/db-output.sh.
 # The RDS password is NOT an output of this action: job outputs are stored in
 # plain text, so whoever needs it reads it in its own step (db-migrate job in
 # deploy.yml).
 
 inputs:
   state-bucket:
-    description: S3 bucket of the main stack's state (TF_STATE_BUCKET).
+    description: S3 bucket holding the states of both stacks (TF_STATE_BUCKET).
     required: true
   aws-region:
     description: Region of the bucket (AWS_REGION).
     required: true
+  cluster-state-key:
+    description: Key of the cluster stack's state in the same bucket.
+    required: false
+    default: tech-challenge-soat/terraform.tfstate
   db-state-key:
     description: Key of the database stack's state in the same bucket.
     required: false
@@ -28,10 +35,6 @@ inputs:
       Verified Brevo sender (MAIL_FROM environment variable). Kept out of the
       repository, which is public: it is a personal address.
     required: true
-  terraform-version:
-    description: Same as the operator's, so the state is never upgraded by surprise.
-    required: false
-    default: "1.16.4"
 
 outputs:
   k3s-public-ip:
@@ -41,44 +44,28 @@ outputs:
 runs:
   using: composite
   steps:
-    # The wrapper prints and captures stdout, which breaks `output -raw` in
-    # command substitution.
-    - uses: hashicorp/setup-terraform@v4
-      with:
-        terraform_version: ${{ inputs.terraform-version }}
-        terraform_wrapper: false
-
-    - name: terraform init
-      shell: bash
-      working-directory: infra
-      env:
-        STATE_BUCKET: ${{ inputs.state-bucket }}
-        AWS_REGION: ${{ inputs.aws-region }}
-      run: |
-        terraform init -input=false \
-          -backend-config="bucket=$STATE_BUCKET" \
-          -backend-config="region=$AWS_REGION"
-
     - name: Read outputs
       id: read
       shell: bash
-      working-directory: infra
       env:
         MAIL_FROM: ${{ inputs.mail-from }}
         TF_STATE_BUCKET: ${{ inputs.state-bucket }}
+        CLUSTER_STATE_KEY: ${{ inputs.cluster-state-key }}
         DB_STATE_KEY: ${{ inputs.db-state-key }}
       run: |
         if [ -z "$MAIL_FROM" ]; then
-          echo "::error::Variable MAIL_FROM is not set in the production environment (infra/README.md, section 13)."
+          echo "::error::Variable MAIL_FROM is not set in the production environment (docs/deploy-aws.md)."
           exit 1
         fi
 
-        ip=$(terraform output -raw k3s_public_ip)
-        echo "k3s-public-ip=$ip" >> "$GITHUB_OUTPUT"
-
         # Assigned first so a failed read stops the step (`set -e` does not
         # see failures inside a command substitution within echo).
-        db_output=../.github/scripts/db-output.sh
+        cluster_output=.github/scripts/cluster-output.sh
+        ip=$("$cluster_output" k3s_public_ip)
+        api_url=$("$cluster_output" api_url)
+        echo "k3s-public-ip=$ip" >> "$GITHUB_OUTPUT"
+
+        db_output=.github/scripts/db-output.sh
         db_host=$("$db_output" db_host)
         db_port=$("$db_output" db_port)
         db_name=$("$db_output" db_name)
@@ -86,13 +73,13 @@ runs:
           echo "DB_HOST=$db_host"
           echo "DB_PORT=$db_port"
           echo "DB_NAME=$db_name"
-        } > ../k8s/components/aws-runtime/db.env
-        cat ../k8s/components/aws-runtime/db.env
+        } > k8s/components/aws-runtime/db.env
+        cat k8s/components/aws-runtime/db.env
 
         # APP_BASE_URL builds the quotation approval link in the email, so it
         # must be the address the customer can reach, not localhost.
         {
-          echo "APP_BASE_URL=$(terraform output -raw api_url)"
+          echo "APP_BASE_URL=$api_url"
           echo "MAIL_FROM=$MAIL_FROM"
-        } > ../k8s/components/aws-runtime/app.env
-        cat ../k8s/components/aws-runtime/app.env
+        } > k8s/components/aws-runtime/app.env
+        cat k8s/components/aws-runtime/app.env
