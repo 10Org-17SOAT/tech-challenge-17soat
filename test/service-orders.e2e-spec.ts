@@ -120,22 +120,6 @@ describe('ServiceOrders (e2e)', () => {
     return (res.body as { id: string }).id;
   }
 
-  async function givenVehicle(): Promise<string> {
-    const res = await http()
-      .post('/vehicles')
-      .send({
-        licensePlate: `ABC${Math.floor(Math.random() * 9000 + 1000)}`,
-        model: 'Gol',
-        year: 2020,
-        manufacturer: 'Volkswagen',
-        color: 'Preto',
-        fuelType: 'GASOLINE',
-        odometer: 50000,
-      })
-      .expect(201);
-    return (res.body as { vehicle_id: string }).vehicle_id;
-  }
-
   // Reception opens the order (POST /service-orders) and attaches the
   // anamnesis, which the diagnosis requires.
   async function givenOrder(): Promise<{

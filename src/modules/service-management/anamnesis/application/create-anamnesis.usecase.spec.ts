@@ -17,16 +17,17 @@ const unknownId = 'f0000000-0000-4000-8000-000000000000';
 
 describe('CreateAnamnesisUseCase', () => {
   let anamnesisRepository: AnamnesisRepository;
+  let findByServiceOrderId: jest.Mock;
+  let save: jest.Mock;
   let orders: InMemoryServiceOrderRepository;
   let consultants: InMemoryConsultantDirectoryQuery;
   let useCase: CreateAnamnesisUseCase;
   let order: ServiceOrder;
 
   beforeEach(async () => {
-    anamnesisRepository = {
-      findByServiceOrderId: jest.fn().mockResolvedValue(null),
-      save: jest.fn(),
-    };
+    findByServiceOrderId = jest.fn().mockResolvedValue(null);
+    save = jest.fn();
+    anamnesisRepository = { findByServiceOrderId, save };
     orders = new InMemoryServiceOrderRepository();
     consultants = new InMemoryConsultantDirectoryQuery();
     consultants.add({ id: consultantId, name: 'Carlos' });
@@ -60,7 +61,7 @@ describe('CreateAnamnesisUseCase', () => {
     expect(anamnesis.serviceOrderId).toBe(order.id);
     expect(anamnesis.consultantId).toBe(consultantId);
     expect(anamnesis.mainComplaint).toBe('Barulho na suspensão');
-    expect(anamnesisRepository.save).toHaveBeenCalledWith(anamnesis);
+    expect(save).toHaveBeenCalledWith(anamnesis);
     // It no longer opens orders of its own.
     expect(orders.orders.size).toBe(1);
   });
@@ -69,7 +70,7 @@ describe('CreateAnamnesisUseCase', () => {
     await expect(useCase.execute(input(unknownId))).rejects.toThrow(
       ServiceOrderNotFoundError,
     );
-    expect(anamnesisRepository.save).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('rejects an order that already left received', async () => {
@@ -78,24 +79,22 @@ describe('CreateAnamnesisUseCase', () => {
     await expect(useCase.execute(input(order.id))).rejects.toThrow(
       AnamnesisLockedException,
     );
-    expect(anamnesisRepository.save).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('rejects a second anamnesis for the same order', async () => {
-    (anamnesisRepository.findByServiceOrderId as jest.Mock).mockResolvedValue(
-      Anamnesis.create(input(order.id)),
-    );
+    findByServiceOrderId.mockResolvedValue(Anamnesis.create(input(order.id)));
 
     await expect(useCase.execute(input(order.id))).rejects.toThrow(
       AnamnesisAlreadyExistsException,
     );
-    expect(anamnesisRepository.save).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('rejects a consultant that is not registered', async () => {
     await expect(
       useCase.execute(input(order.id, { consultantId: unknownId })),
     ).rejects.toThrow(AnamnesisConsultantNotFoundException);
-    expect(anamnesisRepository.save).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
   });
 });

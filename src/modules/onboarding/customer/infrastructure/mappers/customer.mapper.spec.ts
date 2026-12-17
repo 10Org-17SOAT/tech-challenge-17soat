@@ -53,7 +53,7 @@ describe('CustomerMapper', () => {
         city: 'Sao Paulo',
         state: 'SP',
         zipCode: '01310100',
-      }),
+      }) as unknown,
     });
     expect(row.updatedAt).toBeInstanceOf(Date);
   });

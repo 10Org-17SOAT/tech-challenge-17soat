@@ -14,16 +14,19 @@ const consultantId = '22222222-2222-4222-8222-222222222222';
 
 describe('DeleteAnamnesisUseCase', () => {
   let anamnesisRepository: AnamnesisRepository;
+  let findByServiceOrderId: jest.Mock;
+  let save: jest.Mock;
+  let findOrderById: jest.Mock;
   let orderRepository: ServiceOrderRepository;
   let useCase: DeleteAnamnesisUseCase;
 
   beforeEach(() => {
-    anamnesisRepository = {
-      findByServiceOrderId: jest.fn(),
-      save: jest.fn(),
-    };
+    findByServiceOrderId = jest.fn();
+    save = jest.fn();
+    anamnesisRepository = { findByServiceOrderId, save };
+    findOrderById = jest.fn();
     orderRepository = {
-      findById: jest.fn(),
+      findById: findOrderById,
     } as unknown as ServiceOrderRepository;
     useCase = new DeleteAnamnesisUseCase(anamnesisRepository, orderRepository);
   });
@@ -40,24 +43,22 @@ describe('DeleteAnamnesisUseCase', () => {
       mainComplaint: 'Barulho',
       problemDescription: 'Estalo',
     });
-    (orderRepository.findById as jest.Mock).mockResolvedValue(order);
-    (anamnesisRepository.findByServiceOrderId as jest.Mock).mockResolvedValue(
-      anamnesis,
-    );
+    findOrderById.mockResolvedValue(order);
+    findByServiceOrderId.mockResolvedValue(anamnesis);
 
     await useCase.execute(order.id);
 
     expect(anamnesis.deletedAt).toBeInstanceOf(Date);
-    expect(anamnesisRepository.save).toHaveBeenCalledWith(anamnesis);
+    expect(save).toHaveBeenCalledWith(anamnesis);
   });
 
   it('throws ServiceOrderNotFoundError when the order does not exist', async () => {
-    (orderRepository.findById as jest.Mock).mockResolvedValue(null);
+    findOrderById.mockResolvedValue(null);
 
     await expect(
       useCase.execute('33333333-3333-4333-8333-333333333333'),
     ).rejects.toThrow(ServiceOrderNotFoundError);
-    expect(anamnesisRepository.findByServiceOrderId).not.toHaveBeenCalled();
+    expect(findByServiceOrderId).not.toHaveBeenCalled();
   });
 
   it('throws AnamnesisNotFoundException when the anamnesis is missing', async () => {
@@ -66,10 +67,8 @@ describe('DeleteAnamnesisUseCase', () => {
       openedById: '3a6e9f2b-1c4d-4e5a-8f6b-2d9c0e1f3a5b',
       openedByName: 'Consultant Fixture',
     });
-    (orderRepository.findById as jest.Mock).mockResolvedValue(order);
-    (anamnesisRepository.findByServiceOrderId as jest.Mock).mockResolvedValue(
-      null,
-    );
+    findOrderById.mockResolvedValue(order);
+    findByServiceOrderId.mockResolvedValue(null);
 
     await expect(useCase.execute(order.id)).rejects.toThrow(
       AnamnesisNotFoundException,
@@ -89,15 +88,13 @@ describe('DeleteAnamnesisUseCase', () => {
       mainComplaint: 'Barulho',
       problemDescription: 'Estalo',
     });
-    (orderRepository.findById as jest.Mock).mockResolvedValue(order);
-    (anamnesisRepository.findByServiceOrderId as jest.Mock).mockResolvedValue(
-      anamnesis,
-    );
+    findOrderById.mockResolvedValue(order);
+    findByServiceOrderId.mockResolvedValue(anamnesis);
 
     await expect(useCase.execute(order.id)).rejects.toThrow(
       AnamnesisLockedException,
     );
-    expect(anamnesisRepository.save).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('throws AnamnesisNotFoundException when the anamnesis is already deleted', async () => {
@@ -113,14 +110,12 @@ describe('DeleteAnamnesisUseCase', () => {
       problemDescription: 'Estalo',
     });
     anamnesis.delete('received');
-    (orderRepository.findById as jest.Mock).mockResolvedValue(order);
-    (anamnesisRepository.findByServiceOrderId as jest.Mock).mockResolvedValue(
-      anamnesis,
-    );
+    findOrderById.mockResolvedValue(order);
+    findByServiceOrderId.mockResolvedValue(anamnesis);
 
     await expect(useCase.execute(order.id)).rejects.toThrow(
       AnamnesisNotFoundException,
     );
-    expect(anamnesisRepository.save).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
   });
 });

@@ -911,7 +911,7 @@ Três workflows em [`.github/workflows/`](./.github/workflows/), encadeados:
 flowchart LR
     PUSH["push / PR<br/>develop ou main"] --> CI
     subgraph CI["ci.yml · CI - Quality Gate"]
-        B["Build & types"]
+        B["Lint, build & types"]
         I["Infra checks<br/>terraform fmt + validate<br/>plan guard · render dos overlays"]
         T["Unit + E2E + Sonar"]
     end
@@ -925,7 +925,7 @@ flowchart LR
 
 | Etapa pedida | Onde |
 |---|---|
-| Build da aplicação | `ci.yml` → *Build & types* (`tsc` e `nest build`) |
+| Lint e build da aplicação | `ci.yml` → *Lint, build & types* (ESLint + Prettier, `tsc` e `nest build`) |
 | Testes automatizados | `ci.yml` → *Unit + E2E + Sonar* (Jest com PostgreSQL de serviço, cobertura no SonarCloud) |
 | Build da imagem Docker | `cd.yml` → *Build & push image* (multi-arquitetura; a EC2 é ARM64) |
 | Deploy da infraestrutura e do cluster | `deploy.yml` → *Terraform apply* |

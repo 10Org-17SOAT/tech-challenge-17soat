@@ -230,7 +230,9 @@ describe('Anamnesis', () => {
       const anamnesis = Anamnesis.create(validProps);
       anamnesis.delete('received');
 
-      expect(() => anamnesis.delete('received')).toThrow(InvalidAnamnesisException);
+      expect(() => anamnesis.delete('received')).toThrow(
+        InvalidAnamnesisException,
+      );
     });
   });
 });
