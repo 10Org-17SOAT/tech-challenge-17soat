@@ -5,6 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import type { AuthenticatedUser } from '../decorators/current-user.decorator';
 import { ROLES_KEY } from '../decorators/roles.decorator';
 
 @Injectable()
@@ -12,17 +13,18 @@ export class RolesGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
-    const requiredRoles = this.reflector.getAllAndOverride<number[]>(ROLES_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
+    const requiredRoles = this.reflector.getAllAndOverride<number[]>(
+      ROLES_KEY,
+      [context.getHandler(), context.getClass()],
+    );
 
     if (!requiredRoles || requiredRoles.length === 0) {
       return true;
     }
 
-    const request = context.switchToHttp().getRequest();
-    const user = request.user;
+    const { user } = context
+      .switchToHttp()
+      .getRequest<{ user?: Partial<AuthenticatedUser> }>();
 
     if (!user || !user.role_id) {
       throw new ForbiddenException('Usuário sem permissão para esta ação');
@@ -31,7 +33,9 @@ export class RolesGuard implements CanActivate {
     const hasRole = requiredRoles.includes(Number(user.role_id));
 
     if (!hasRole) {
-      throw new ForbiddenException('Você não tem permissão para acessar este recurso');
+      throw new ForbiddenException(
+        'Você não tem permissão para acessar este recurso',
+      );
     }
 
     return true;

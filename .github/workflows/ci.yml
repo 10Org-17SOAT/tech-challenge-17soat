@@ -28,7 +28,7 @@ permissions:
 
 jobs:
   build:
-    name: Build & types
+    name: Lint, build & types
     # A draft PR only pays for a pipeline once it is ready for review.
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
@@ -48,6 +48,11 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # ESLint + Prettier without --fix: fails instead of rewriting files.
+      # Warnings are reported but do not fail the build.
+      - name: Lint
+        run: npm run lint:check
 
       # `nest build` reads tsconfig.build.json and skips specs; this typecheck
       # reads tsconfig.json and therefore also covers test/ and scripts/.
