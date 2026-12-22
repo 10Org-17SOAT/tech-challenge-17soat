@@ -20,7 +20,7 @@ on:
 # A newer commit on the same branch supersedes an older one still building, so
 # a slow run can never move the branch tag back to an older commit. Except on
 # main: cancelling there could stop the nested deploy halfway through a
-# terraform apply or a migration, so main runs queue instead.
+# migration or a rollout, so main runs queue instead.
 concurrency:
   group: cd-${{ github.event.workflow_run.head_branch || github.ref_name }}
   cancel-in-progress: ${{ (github.event.workflow_run.head_branch || github.ref_name) != 'main' }}
