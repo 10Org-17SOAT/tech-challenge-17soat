@@ -3,7 +3,10 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { USER_REPOSITORY } from '../domain/user.repository';
 import type { UserRepository } from '../domain/user.repository';
-import type { LoginRequestDto, LoginResponseDto } from '../presentation/dtos/auth.dtos';
+import type {
+  LoginRequestDto,
+  LoginResponseDto,
+} from '../presentation/dtos/auth.dtos';
 
 @Injectable()
 export class LoginUseCase {
@@ -20,7 +23,10 @@ export class LoginUseCase {
       throw new UnauthorizedException('Credenciais inválidas');
     }
 
-    const isPasswordValid = await bcrypt.compare(input.password, user.password_hash);
+    const isPasswordValid = await bcrypt.compare(
+      input.password,
+      user.password_hash,
+    );
 
     if (!isPasswordValid) {
       throw new UnauthorizedException('Credenciais inválidas');

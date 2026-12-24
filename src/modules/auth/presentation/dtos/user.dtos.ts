@@ -13,7 +13,9 @@ export class CreateUserDto extends createZodDto(z.object(fields)) {}
 
 export class UpdateUserDto extends createZodDto(z.object(fields).partial()) {}
 
-export class UserIdParamDto extends createZodDto(z.object({ user_id: z.uuid() })) {}
+export class UserIdParamDto extends createZodDto(
+  z.object({ user_id: z.uuid() }),
+) {}
 
 export class ListUsersQueryDto extends createZodDto(
   z.object({

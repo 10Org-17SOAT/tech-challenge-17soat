@@ -1,12 +1,16 @@
 name: CD - Deploy K8s
 
-# Deploys a commit to AWS, in three jobs that each stop the next on failure:
+# Deploys a commit to AWS, in two jobs; a failed migration stops the rollout:
 #
-#   infra ──► db-migrate ──► deploy
+#   db-migrate ──► deploy
 #
-#   infra       terraform plan → guard (no delete/replace) → apply of infra/
 #   db-migrate  rds-ca + app-secrets, then the migration Job of the new image
 #   deploy      the API rollout (k8s/overlays/aws)
+#
+# The infrastructure is not applied here: the network and the K3s VM belong to
+# tech-challenge-infra-k8s and the database to tech-challenge-infra-db, each
+# with its own pipeline. This one only reads their outputs from the remote
+# states (tf-outputs action), so both must have been applied first.
 #
 # Building and pushing the image is not done here: the image workflow (cd.yml)
 # calls this one once the push to Docker Hub succeeds:
@@ -23,7 +27,7 @@ name: CD - Deploy K8s
 # roll back to any tag already in the registry.
 #
 # Every job runs in the `production` environment, which only admits main and
-# holds what the jobs need (infra/README.md, section 13):
+# holds what the jobs need (docs/deploy-aws.md):
 #   secrets    AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, SSH_PRIVATE_KEY,
 #              JWT_SECRET, BOOTSTRAP_ADMIN_EMAIL, BOOTSTRAP_ADMIN_PASSWORD
 #   variables  TF_STATE_BUCKET, AWS_REGION
@@ -36,10 +40,10 @@ on:
         type: string
       # Under workflow_run, github.sha is the tip of the default branch, not
       # the commit CI tested and the image was built from. The caller passes
-      # that commit so Terraform and the manifests match the image. Empty = the
+      # that commit so the manifests match the image. Empty = the
       # triggering ref.
       ref:
-        description: Commit to check out for Terraform and the manifests; defaults to the triggering ref.
+        description: Commit to check out for the manifests; defaults to the triggering ref.
         required: false
         type: string
         default: ""
@@ -51,7 +55,7 @@ on:
         required: true
         type: string
       ref:
-        description: Commit to check out for Terraform and the manifests; empty = the selected branch.
+        description: Commit to check out for the manifests; empty = the selected branch.
         required: false
         type: string
         default: ""
@@ -59,80 +63,16 @@ on:
 permissions:
   contents: read
 
-# The whole chain is one unit: two deploys racing would interleave applies and
-# migrations, so they queue instead. A running deploy is never cancelled
-# halfway through an apply or a rollout.
+# The whole chain is one unit: two deploys racing would interleave migrations
+# and rollouts, so they queue instead. A running deploy is never cancelled
+# halfway through a migration or a rollout.
 concurrency:
   group: deploy-production
   cancel-in-progress: false
 
 jobs:
-  infra:
-    name: Terraform apply
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    environment: production
-
-    defaults:
-      run:
-        working-directory: infra
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref }}
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ vars.AWS_REGION }}
-
-      # Same version as tf-outputs; the wrapper is off so `show -json` writes
-      # clean JSON.
-      - uses: hashicorp/setup-terraform@v4
-        with:
-          terraform_version: "1.16.4"
-          terraform_wrapper: false
-
-      - name: terraform init
-        env:
-          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
-          AWS_REGION: ${{ vars.AWS_REGION }}
-        run: |
-          terraform init -input=false \
-            -backend-config="bucket=$STATE_BUCKET" \
-            -backend-config="region=$AWS_REGION"
-
-      - name: terraform plan
-        run: |
-          terraform plan -input=false -lock-timeout=5m \
-            -var-file=production.tfvars -out=plan.tfplan
-          terraform show -json plan.tfplan > plan.json
-
-      - name: Publish plan summary
-        if: always()
-        run: |
-          [ -f plan.tfplan ] || exit 0
-          {
-            echo "### Terraform plan"
-            echo '```'
-            terraform show -no-color plan.tfplan | grep -E '^ *# |^Plan:|^No changes' || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      # Destroying or recreating anything (RDS, VM, EIP) is always done by hand.
-      - name: Refuse deletes and replaces
-        run: ../.github/scripts/terraform-plan-guard.sh plan.json
-
-      - name: terraform apply
-        run: terraform apply -input=false -lock-timeout=5m plan.tfplan
-
   db-migrate:
     name: Database migration
-    needs: infra
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
@@ -177,12 +117,13 @@ jobs:
             --from-file=global-bundle.pem="$RUNNER_TEMP/global-bundle.pem" \
             --dry-run=client -o yaml | kubectl apply -f -
 
-      # The database credentials come from the state in this very step and are
-      # never a job output (those are stored in plain text). JWT_SECRET is a
-      # fixed environment secret: regenerating it would log everybody out.
+      # The database credentials come from the database stack's state
+      # (tech-challenge-infra-db) in this very step and are never a job output
+      # (those are stored in plain text). JWT_SECRET is a fixed environment
+      # secret: regenerating it would log everybody out.
       - name: Apply application Secret
-        working-directory: infra
         env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
           BOOTSTRAP_ADMIN_EMAIL: ${{ secrets.BOOTSTRAP_ADMIN_EMAIL }}
           BOOTSTRAP_ADMIN_PASSWORD: ${{ secrets.BOOTSTRAP_ADMIN_PASSWORD }}
@@ -190,13 +131,13 @@ jobs:
         run: |
           for name in JWT_SECRET BOOTSTRAP_ADMIN_EMAIL BOOTSTRAP_ADMIN_PASSWORD BREVO_API_KEY; do
             if [ -z "${!name}" ]; then
-              echo "::error::Secret $name is not set in the production environment (infra/README.md, section 13)."
+              echo "::error::Secret $name is not set in the production environment (docs/deploy-aws.md)."
               exit 1
             fi
           done
 
-          db_user=$(terraform output -raw db_username)
-          db_password=$(terraform output -raw db_password)
+          db_user=$(.github/scripts/db-output.sh db_username)
+          db_password=$(.github/scripts/db-output.sh db_password)
           echo "::add-mask::$db_password"
 
           kubectl create secret generic app-secrets \

@@ -9,9 +9,7 @@ describe('Cpf', () => {
   });
 
   it('normalizes formatted input to digits only', () => {
-    expect(Cpf.create('111.444.777-35', onInvalid).value).toBe(
-      '11144477735',
-    );
+    expect(Cpf.create('111.444.777-35', onInvalid).value).toBe('11144477735');
   });
 
   it('rejects a CPF with the wrong length', () => {
@@ -19,15 +17,11 @@ describe('Cpf', () => {
   });
 
   it('rejects a CPF with all identical digits', () => {
-    expect(() => Cpf.create('11111111111', onInvalid)).toThrow(
-      InvalidCpfError,
-    );
+    expect(() => Cpf.create('11111111111', onInvalid)).toThrow(InvalidCpfError);
   });
 
   it('rejects a CPF with an invalid check digit', () => {
-    expect(() => Cpf.create('11144477736', onInvalid)).toThrow(
-      InvalidCpfError,
-    );
+    expect(() => Cpf.create('11144477736', onInvalid)).toThrow(InvalidCpfError);
   });
 
   it('compares by normalized value', () => {

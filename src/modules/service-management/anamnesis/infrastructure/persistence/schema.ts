@@ -22,10 +22,7 @@ export const anamnesisFrequencyEnum = pgEnum(
   'anamnesis_frequency',
   FREQUENCIES,
 );
-export const anamnesisSeverityEnum = pgEnum(
-  'anamnesis_severity',
-  SEVERITIES,
-);
+export const anamnesisSeverityEnum = pgEnum('anamnesis_severity', SEVERITIES);
 
 // One anamnesis per service order: the customer's account of the problem,
 // captured at reception and locked once the order leaves "received".
@@ -58,7 +55,5 @@ export const anamneses = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
   },
-  (table) => [
-    index('idx_anamneses_service_order_id').on(table.serviceOrderId),
-  ],
+  (table) => [index('idx_anamneses_service_order_id').on(table.serviceOrderId)],
 );

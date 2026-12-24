@@ -52,7 +52,7 @@ describe('Mechanic persistence (e2e)', () => {
           };
         }
 
-        return Reflect.get(target, property, receiver);
+        return Reflect.get(target, property, receiver) as unknown;
       },
     });
   });

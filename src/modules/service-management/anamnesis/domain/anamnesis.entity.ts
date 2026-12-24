@@ -183,7 +183,10 @@ export class Anamnesis {
     orderStatus: ServiceOrderStatus,
   ): void {
     if (orderStatus !== 'received') {
-      throw new AnamnesisLockedException(this.props.serviceOrderId, orderStatus);
+      throw new AnamnesisLockedException(
+        this.props.serviceOrderId,
+        orderStatus,
+      );
     }
 
     this.props.updatedBy = Anamnesis.validateUpdatedBy(updatedBy);
@@ -295,7 +298,10 @@ export class Anamnesis {
 
   delete(orderStatus: ServiceOrderStatus): void {
     if (orderStatus !== 'received') {
-      throw new AnamnesisLockedException(this.props.serviceOrderId, orderStatus);
+      throw new AnamnesisLockedException(
+        this.props.serviceOrderId,
+        orderStatus,
+      );
     }
     if (this.props.deletedAt !== null) {
       throw new InvalidAnamnesisException('Anamnesis is already deleted');
